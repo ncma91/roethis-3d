@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { MapControls } from './lib/MapControls.js';
 
+// Versionskennung aus index.html: verhindert, dass alte und neue Dateien aus dem Cache gemischt werden.
+const version = new URL(import.meta.url).search;
 const $ = id => document.getElementById(id);
 const status = $('status');
 const handy = matchMedia('(pointer: coarse)').matches;
 
 const hole = async (name, art) => {
-  const r = await fetch('data/' + name);
+  const r = await fetch('data/' + name + version);
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
   if (!name.endsWith('.gz')) return r[art]();
   return new Response(r.body.pipeThrough(new DecompressionStream('gzip')))[art]();
@@ -83,7 +85,7 @@ async function start() {
     return m;
   };
   const lader = new THREE.TextureLoader();
-  const ladeBild = name => lader.loadAsync('data/' + name).then(t => {
+  const ladeBild = name => lader.loadAsync('data/' + name + version).then(t => {
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     return t;
