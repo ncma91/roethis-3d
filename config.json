@@ -1,0 +1,17 @@
+{
+  "ort": "Röthis",
+  "kg_nummer": "92119",
+  "crs": "EPSG:31254",
+  "puffer_m": 250,
+  "kachel_m": 512,
+  "gelaende_raster_m": 4,
+  "luftbild_aufloesung_m": 0.25,
+  "quellen": {
+    "kataster_zip": "https://data.bev.gv.at/download/Kataster/shp/20261001/KAT_DKM_Vorarlberg_SHP_20261001.zip",
+    "dgm": "https://data.bev.gv.at/download/ALS/DTM/20240915/ALS_DTM_CRS3035RES50000mN{n}E{e}.tif",
+    "dom": "https://data.bev.gv.at/download/ALS/DSM/20240915/ALS_DSM_CRS3035RES50000mN{n}E{e}.tif",
+    "luftbild_wms": "https://vogis.cnv.at/mapserver/mapserv?map=i_luftbilder_r_wms.map",
+    "luftbild_layer": "ef2025_10cm"
+  },
+  "namensnennung": "Kataster, Höhen: © BEV (Stichtag 01.10.2026 / 15.09.2024) · Luftbild 2025: © Land Vorarlberg · CC BY 4.0, Daten bearbeitet"
+}

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Röthis in 3D</title>
+<meta name="description" content="3D-Karte von Röthis in Vorarlberg aus offenen Geodaten">
+<link rel="stylesheet" href="stil.css">
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="karte" aria-label="3D-Karte, mit Maus oder Finger bewegen"></canvas>
+<div id="status" role="status">Karte wird geladen …</div>
+<div id="info" hidden></div>
+<details id="menue">
+  <summary>Ebenen</summary>
+  <fieldset>
+    <legend>Oberfläche</legend>
+    <label><input type="radio" name="modus" value="0" checked> Luftbild</label>
+    <label><input type="radio" name="modus" value="1"> Höhenkarte</label>
+  </fieldset>
+  <fieldset>
+    <legend>Einblenden</legend>
+    <label><input type="checkbox" id="e-linien"> Höhenlinien</label>
+    <label><input type="checkbox" id="e-kataster"> Grundstücke</label>
+    <label><input type="checkbox" id="e-haus" checked> Gebäude</label>
+    <label><input type="checkbox" id="e-baum" checked> Bäume</label>
+  </fieldset>
+  <label class="zeit">Sonnenstand <output id="uhr"></output>
+    <input type="range" id="zeit" min="7" max="19" step="0.25" value="15"></label>
+</details>
+<footer id="quelle"></footer>
+<script type="module" src="karte.js"></script>
+</body>
+</html>

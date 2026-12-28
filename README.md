@@ -1,0 +1,55 @@
+# Röthis in 3D
+
+Realistische 3D-Karte der Gemeinde Röthis (Vorarlberg, KG 92119) im Browser, gebaut aus offenen amtlichen Geodaten.
+
+**Stand:** Pipeline und Viewer sind fertig und mit erfundenen Testdaten geprüft. Die echten Geodaten lädt der erste Lauf nach `data/`.
+
+## Online stellen
+
+1. Auf GitHub ein leeres Repository anlegen. GitHub Pages braucht im Gratis-Tarif ein öffentliches Repository.
+2. Unter *Settings → Pages → Source* **GitHub Actions** wählen.
+3. Dieses Projekt pushen:
+   ```
+   git remote add origin https://github.com/<name>/roethis-3d.git
+   git push -u origin main
+   ```
+
+Der Workflow `karte.yml` lädt dann die Daten, speichert sie als Commit in `data/`, baut die Karte und veröffentlicht sie. Neu laden: *Actions → Karte bauen und veröffentlichen → Run workflow → Geodaten neu herunterladen*.
+
+## Lokal
+
+```
+pip install -r requirements.txt
+python scripts/daten_holen.py      # Geodaten nach data/
+python scripts/karte_bauen.py      # Kartendateien nach web/data/
+python -m http.server -d web 8000  # http://localhost:8000
+```
+
+Test ohne Zugriff auf die amtlichen Server: `python tests/test_ablauf.py`
+
+## Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `config.json` | Ort, Ausschnitt, Auflösung, Datenquellen |
+| `data/kataster/` | Grundstücke und Nutzungsflächen (GeoPackage) |
+| `data/hoehen/` | Gelände- und Oberflächenmodell, 1 m (GeoTIFF) |
+| `data/luftbild/` | Luftbildkacheln, 512 × 512 m |
+| `scripts/` | Abruf und Aufbereitung |
+| `web/` | Viewer (three.js, ohne Build-Schritt) |
+
+Koordinatensystem ist durchgehend EPSG:31254 (MGI / Austria GK West).
+
+## Wie die Karte entsteht
+
+- **Gelände:** Geländemodell, im Viewer auf 4 m gerastert (`gelaende_raster_m`), mit Luftbild überzogen.
+- **Gebäude:** Grundriss aus dem Kataster, Dachform aus dem Oberflächenmodell, Dachfarbe aus dem Luftbild.
+- **Bäume:** Hochpunkte im Oberflächenmodell. Standort, Höhe und Farbe stammen aus den Daten, Kronenbreite und Baumart sind geschätzt.
+
+## Grenzen
+
+- Fassaden sind einfarbig, weil die Quellen keine Fassadenbilder enthalten.
+- Neubauten nach dem Laserscan fehlen in 3D, sind aber eventuell im Luftbild sichtbar.
+- Das Kataster ist ein Stichtagsstand und kein Ersatz für einen amtlichen Auszug.
+
+Quellen und Lizenzen: [QUELLEN.md](QUELLEN.md)
