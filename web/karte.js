@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MapControls } from './lib/MapControls.js';
+import { machBaeume } from './baeume.js?v=lokal';
 
 // Versionskennung aus index.html: verhindert, dass alte und neue Dateien aus dem Cache gemischt werden.
 const version = new URL(import.meta.url).search;
@@ -229,46 +230,8 @@ async function start() {
     daecher.add(m);
   }
 
-  // --- Bäume ---
-  const baeume = new THREE.Group();
+  const baeume = machBaeume(baum, K, B, H, handy);
   szene.add(baeume);
-  {
-    // Je Kachel eigene Instanzgruppe, damit nicht sichtbare Kacheln entfallen.
-    const b = new Float32Array(baum), eimer = new Map();
-    for (let i = 0; i < b.length; i += 8) {
-      const nadel = b[i + 3] > 17, schl = `${b[i] / K.kachel | 0}_${b[i + 1] / K.kachel | 0}_${nadel}`;
-      if (!eimer.has(schl)) eimer.set(schl, []);
-      eimer.get(schl).push(i);
-    }
-    const kugel = new THREE.IcosahedronGeometry(1, handy ? 0 : 1), kegel = new THREE.ConeGeometry(1, 1, 7, 2);
-    // Kronen unregelmäßig verformen, unten dunkler
-    for (const [g, staerke] of [[kugel, .3], [kegel, .22]]) {
-      const p = g.attributes.position, f = new Float32Array(p.count * 3);
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        const d = 1 + staerke * Math.sin(x * 7.1 + y * 5.3) * Math.cos(z * 6.7 - y * 9.1);
-        p.setXYZ(i, x * d, g === kugel ? y * (1 + (d - 1) * .5) : y, z * d);
-        f.fill(g === kugel ? .82 + .3 * y : .85 + .4 * y, i * 3, i * 3 + 3);
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(f, 3));
-    }
-   
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), m4 = new THREE.Matrix4(), c = new THREE.Color();
-    for (const [schl, liste] of eimer) {
-      const nadel = schl.endsWith('true');
-      const im = new THREE.InstancedMesh(nadel ? kegel : kugel, mat, liste.length);
-      liste.forEach((i, k) => {
-        const [x, y, z, h, r, R, G, Bl] = b.subarray(i, i + 8);
-        if (nadel) m4.makeRotationY(i).scale(new THREE.Vector3(r * 1.15, h, r * 1.15)).setPosition(x, z + h / 2, -y);
-        else m4.makeRotationY(i).scale(new THREE.Vector3(r * 1.9, h * .46, r * 1.9)).setPosition(x, z + h * .52, -y);
-        im.setMatrixAt(k, m4);
-        im.setColorAt(k, c.setRGB(R * 1.15, G * 1.2, Bl * 1.05, THREE.SRGBColorSpace));
-      });
-      im.castShadow = true;
-      im.computeBoundingSphere();
-      baeume.add(im);
-    }
-  }
 
   // --- Grundstücke (erst bei Bedarf geladen) ---
   let grund = null, grundLinien = null, auswahl = null;
@@ -386,6 +349,7 @@ async function start() {
     sonne.target.position.copy(t);
     sonne.position.copy(t).addScaledVector(sonne.userData.r, 2000);
     bilder();
+    if (baeume.visible) baeume.userData.fokus(kamera, t);
     renderer.render(szene, kamera);
   };
   const schleife = () => {

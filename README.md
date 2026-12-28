@@ -44,7 +44,7 @@ Koordinatensystem ist durchgehend EPSG:31254 (MGI / Austria GK West).
 
 - **Gelände:** Geländemodell, im Viewer auf 4 m gerastert (`gelaende_raster_m`), mit Luftbild überzogen.
 - **Gebäude:** Grundriss aus dem Kataster. Ebene Dachflächen, Firste und Stufen werden im Oberflächenmodell erkannt (`scripts/gebaeude.py`), die Dachfarbe stammt aus dem Luftbild. Dachvorsprung, Wandfarbe, Holzverschalung und Fenster sind **angedeutet** und nicht vermessen.
-- **Bäume:** Hochpunkte im Oberflächenmodell. Standort, Höhe und Farbe stammen aus den Daten, Kronenbreite und Baumart sind geschätzt.
+- **Bäume:** Das Kronendach aus Oberflächen- minus Geländemodell wird in einzelne Bäume zerlegt (`scripts/vegetation.py`). Standort, Höhe und Kronenbreite stammen aus dem Laserscan, der Grundton aus dem Luftbild. Laub- oder Nadelbaum ist geschätzt.
 
 ## Grenzen
 

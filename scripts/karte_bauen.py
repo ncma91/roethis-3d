@@ -14,6 +14,7 @@ from rasterio.features import rasterize
 from scipy import ndimage as nd
 
 from gebaeude import hausmodell, neigungen, teile
+from vegetation import baeume
 
 GEBAEUDE = 41  # Nutzungscode "Gebäude" laut BEV-Schnittstellenbeschreibung
 
@@ -49,19 +50,6 @@ def lagekorrektur(ndom, maske, radius=3):
     alle = [(r, s) for r in range(-radius, radius + 1) for s in range(-radius, radius + 1)]
     bester = max(alle, key=guete)
     return bester if guete(bester) > guete((0, 0)) + 0.05 else (0, 0)
-
-
-def baeume(ndom, dgm, sperre, bbox, kacheln, lies_farbe):
-    h = nd.gaussian_filter(np.where(sperre, 0, ndom), 0.8)
-    spitze = (h == nd.maximum_filter(h, size=5)) & (h > 3) & (h < 55)
-    r, s = np.nonzero(spitze)
-    # Einzelne hohe Pixel (Masten, Leitungen) verwerfen: Krone muss flächig sein
-    flaeche = nd.uniform_filter((h > 2).astype("float32"), 3)[r, s]
-    r, s = r[flaeche > .7], s[flaeche > .7]
-    hoehe = ndom[r, s]
-    radius = np.clip(hoehe * .17, 1.3, 4.5)
-    x, y = bbox[0] + s + .5, bbox[3] - r - .5
-    return np.column_stack([x, y, dgm[r, s], hoehe, radius, lies_farbe(r, s)]).astype("float32")
 
 
 def main():
@@ -166,12 +154,17 @@ def main():
             bild.resize((klein, klein), Image.LANCZOS).save(p.ziel / f"fern_{r}_{s}.jpg", quality=80)
             uebersicht[r*k:(r+1)*k, s*k:(s+1)*k] = np.asarray(bild.resize((k, k), Image.BOX))
 
-    # Bäume mit Farbe aus dem Luftbild
-    weich = np.dstack([nd.uniform_filter(uebersicht[..., i], 5) for i in range(3)])
-    farbe = lambda r, s: weich[r, s] / 255
-    b = baeume(dom - dgm, dgm, nd.binary_dilation(maske, iterations=2), bbox, None, farbe)
-    b[:, 0] -= bbox[0]; b[:, 1] -= bbox[1]; b[:, 2] -= zmin
-    schreibe(p.ziel / "baeume.bin", b.astype("<f4").tobytes())
+    # Bäume, 12 Byte je Baum: x y z Höhe (uint16), Radius+Art R G B (uint8)
+    r, s, hoehe, radius, farbe, art = baeume(dom - dgm, maske, uebersicht / np.float32(255))
+    b = np.zeros(len(r), dtype=[("p", "<u2", 4), ("c", "u1", 4)])
+    b["p"][:, 0] = (s + .5) * 65535 / (bbox[2] - bbox[0])
+    b["p"][:, 1] = (dgm.shape[0] - r - .5) * 65535 / (bbox[3] - bbox[1])
+    b["p"][:, 2] = q(dgm[r, s])
+    b["p"][:, 3] = np.clip(hoehe * 100, 0, 65535)
+    b["c"][:, 0] = np.clip(radius / .06, 1, 127).astype("u1") * 2 + art
+    b["c"][:, 1:] = np.clip(farbe * 255, 0, 255)
+    schreibe(p.ziel / "baeume.bin", b.tobytes())
+    print(f"davon Nadelbäume geschätzt: {art.mean():.0%}")
 
     # Grundstücke (nur Grenze und Nummer, keine Eigentümerdaten)
     ausschnitt = gst.assign(m2=gst.area.round().astype(int), geometry=gst.geometry.make_valid())

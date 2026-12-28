@@ -141,6 +141,11 @@ def main():
         assert len(np.unique(w[:, 12])) == len(haeuser)
         first = w[w[:, 11] == 0][:, 4:6].max(1) - w[w[:, 11] == 0][:, 8]
         assert 7.5 < first.max() < 10, first.max()  # Satteldach: First rund 9 m
+        b = np.frombuffer(gzip.decompress((ziel / "baeume.bin.gz").read_bytes()), "<u2").reshape(-1, 6)
+        nord = k["bbox"][1] + b[:, 1] / 65535 * (k["bbox"][3] - k["bbox"][1])
+        ost = k["bbox"][0] + b[:, 0] / 65535 * (k["bbox"][2] - k["bbox"][0])
+        im_wald = (ost > X0 + 690) & (ost < X0 + 1010) & (nord > Y0 - 10) & (nord < Y0 + 610)
+        assert im_wald.sum() > 500 and im_wald.mean() > .95, (im_wald.sum(), im_wald.mean())
         print("Test bestanden")
 
 
