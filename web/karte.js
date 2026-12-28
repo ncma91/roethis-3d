@@ -15,7 +15,9 @@ const hole = async (name, art) => {
 start().catch(fehler => {
   console.error(fehler);
   status.hidden = false;
-  status.textContent = 'Die Kartendaten konnten nicht geladen werden. Sind sie schon erzeugt? (siehe README)';
+  status.textContent = !document.createElement('canvas').getContext('webgl2')
+    ? 'Dieser Browser kann keine 3D-Grafik (WebGL 2) anzeigen. Bitte Hardwarebeschleunigung einschalten oder einen anderen Browser verwenden.'
+    : `Die Karte konnte nicht geladen werden. Bitte Seite neu laden. (${fehler.message})`;
 });
 
 async function start() {
