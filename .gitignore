@@ -2,3 +2,5 @@ cache/
 web/data/
 .venv/
 __pycache__/
+
+mapillary/

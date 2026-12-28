@@ -1,0 +1,38 @@
+name: Mapillary-Bilder holen
+on:
+  workflow_dispatch:
+    inputs:
+      max_bilder:
+        description: Höchstzahl der Bilder
+        default: "500"
+permissions:
+  contents: write
+jobs:
+  holen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Bilder suchen und laden
+        env:
+          MAPILLARY_TOKEN: ${{ secrets.MAPILLARY_TOKEN }}
+          MAX_BILDER: ${{ inputs.max_bilder }}
+        run: python scripts/mapillary_holen.py --max-bilder "$MAX_BILDER"
+      # Rohbilder liegen auf einem eigenen Zweig ohne Vorgeschichte, damit main klein bleibt.
+      - name: Auf Zweig mapillary-roh ablegen
+        run: |
+          mkdir /tmp/roh && cp -r mapillary /tmp/roh/ && cd /tmp/roh
+          cat > README.md <<'T'
+          Bilder von Mapillary (https://www.mapillary.com), Lizenz CC BY-SA 4.0.
+          Urheber je Bild: Feld "creator" in mapillary/bilder.json. Original: https://www.mapillary.com/app/?pKey=<Bildnummer>
+          T
+          git init -q -b mapillary-roh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -qm "Mapillary-Rohbilder"
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64 -w0)"
+          git push --force https://github.com/${{ github.repository }} mapillary-roh
