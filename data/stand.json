@@ -1,0 +1,17 @@
+{
+  "bbox": [
+    -54784,
+    238592,
+    -48128,
+    241664
+  ],
+  "crs": "EPSG:31254",
+  "geladen_am": "2026-12-28",
+  "quellen": {
+    "kataster_zip": "https://data.bev.gv.at/download/Kataster/shp/20261001/KAT_DKM_Vorarlberg_SHP_20261001.zip",
+    "dgm": "https://data.bev.gv.at/download/ALS/DTM/20240915/ALS_DTM_CRS3035RES50000mN{n}E{e}.tif",
+    "dom": "https://data.bev.gv.at/download/ALS/DSM/20240915/ALS_DSM_CRS3035RES50000mN{n}E{e}.tif",
+    "luftbild_wms": "https://vogis.cnv.at/mapserver/mapserv?map=i_luftbilder_r_wms.map",
+    "luftbild_layer": "ef2025_10cm"
+  }
+}
