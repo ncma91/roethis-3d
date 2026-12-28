@@ -137,8 +137,10 @@ def main():
         for x, y in [(X0 + 100, Y0 + 100), (X0 + 900, Y0 + 300)]:
             ist = g[round((k["bbox"][3] - y) / 4), round((x - k["bbox"][0]) / 4)]
             assert abs(ist - boden(x, y)) < 1.5, (ist, boden(x, y))
-        w = np.frombuffer(gzip.decompress((ziel / "waende.bin.gz").read_bytes()), "<f4").reshape(-1, 8)
-        assert len(np.unique(w[:, 7])) == len(haeuser)
+        w = np.frombuffer(gzip.decompress((ziel / "waende.bin.gz").read_bytes()), "<f4").reshape(-1, 14)
+        assert len(np.unique(w[:, 12])) == len(haeuser)
+        first = w[w[:, 11] == 0][:, 4:6].max(1) - w[w[:, 11] == 0][:, 8]
+        assert 7.5 < first.max() < 10, first.max()  # Satteldach: First rund 9 m
         print("Test bestanden")
 
 

@@ -12,7 +12,8 @@ import shapely
 from PIL import Image
 from rasterio.features import rasterize
 from scipy import ndimage as nd
-from scipy.spatial import Delaunay, QhullError
+
+from gebaeude import hausmodell, neigungen, teile
 
 GEBAEUDE = 41  # Nutzungscode "Gebäude" laut BEV-Schnittstellenbeschreibung
 
@@ -48,48 +49,6 @@ def lagekorrektur(ndom, maske, radius=3):
     alle = [(r, s) for r in range(-radius, radius + 1) for s in range(-radius, radius + 1)]
     bester = max(alle, key=guete)
     return bester if guete(bester) > guete((0, 0)) + 0.05 else (0, 0)
-
-
-def gebaeude_netz(poly, dom, dgm, bbox):
-    """Dachfläche aus dem Oberflächenmodell plus senkrechte Wände auf der Katasterlinie."""
-    poly = shapely.segmentize(shapely.geometry.polygon.orient(poly.simplify(0.1)), 1.5)
-    ringe = [np.asarray(r.coords)[:-1] for r in [poly.exterior, *poly.interiors]]
-    rand = np.vstack(ringe)
-    w, s, o, n = poly.bounds
-    gx, gy = np.meshgrid(np.arange(np.floor(w) + .5, o), np.arange(np.floor(s) + .5, n))
-    gx, gy = gx.ravel(), gy.ravel()
-    kern = shapely.contains_xy(poly.buffer(-0.8), gx, gy)
-    innen = np.column_stack([gx[kern], gy[kern]])
-    if len(innen) < 3:
-        return None
-    boden = werte(dgm, bbox, rand[:, 0], rand[:, 1])
-    dach = werte(dom, bbox, innen[:, 0], innen[:, 1])
-    if np.median(dach) - np.median(boden) < 1.8:
-        return None  # im Laserscan (noch) nicht vorhanden oder abgerissen
-    # Ausreißer (Kamin, überhängender Baum) kappen; Traufe vom nächsten Dachpunkt übernehmen
-    dach = np.clip(dach, boden.min() + 1.8, np.percentile(dach, 98) + .3)
-    naechst = np.argmin(((rand[:, None] - innen[None]) ** 2).sum(2), 1) if len(innen) < 4000 else \
-        shapely.STRtree(shapely.points(innen)).nearest(shapely.points(rand))
-    punkte = np.vstack([rand, innen])
-    z = np.concatenate([dach[naechst], dach])
-    try:
-        tri = Delaunay(punkte - punkte[0]).simplices
-    except QhullError:
-        return None
-    m = punkte[tri].mean(1)
-    tri = tri[shapely.contains_xy(poly, m[:, 0], m[:, 1])]
-    a, b, c = (punkte[tri[:, i]] for i in range(3))
-    kreuz = (b[:, 0]-a[:, 0])*(c[:, 1]-a[:, 1]) - (b[:, 1]-a[:, 1])*(c[:, 0]-a[:, 0])
-    tri = tri[np.abs(kreuz) > 1e-6]
-    kreuz = kreuz[np.abs(kreuz) > 1e-6]
-    tri[kreuz < 0] = tri[kreuz < 0][:, ::-1]
-    waende, i0, fuss = [], 0, boden.min() - 1.5
-    for ring in ringe:
-        for i in range(len(ring)):
-            j = (i + 1) % len(ring)
-            waende.append((*ring[i], *ring[j], z[i0 + i], z[i0 + j], fuss))
-        i0 += len(ring)
-    return np.column_stack([punkte, z]), tri, np.array(waende)
 
 
 def baeume(ndom, dgm, sperre, bbox, kacheln, lies_farbe):
@@ -144,34 +103,58 @@ def main():
     schreibe(p.ziel / "gelaende.bin", q(gitter).tobytes())
 
     # Gebäude, Dachdreiecke nach Luftbildkachel sortiert
-    eimer = {}
-    waende, gebaut = [], 0
-    for poly in haus.geometry:
-        netz = gebaeude_netz(poly, dom, dgm, bbox)
-        if netz is None:
+    ost, nord, rest = neigungen(dom)
+    formen = haus.geometry.reset_index(drop=True)
+    suche = shapely.STRtree(formen.values)
+    boden = lambda x, y: werte(dgm, bbox, x, y)
+
+    def kacheln(form, versatz):
+        w, u, o, n = shapely.bounds(form) + np.tile(versatz, 2)
+        s0, s1 = int((w - bbox[0]) // k), int((o - bbox[0]) // k)
+        r0, r1 = int((bbox[3] - n) // k), int((bbox[3] - u) // k)
+        if (s0, r0) == (s1, r1):
+            return [form]
+        return [t for r in range(r0, r1 + 1) for s in range(s0, s1 + 1) for t in teile(form.intersection(shapely.box(
+            bbox[0] + s * k - versatz[0], bbox[3] - (r + 1) * k - versatz[1],
+            bbox[0] + (s + 1) * k - versatz[0], bbox[3] - r * k - versatz[1])))]
+
+    eimer, waende, gebaut, abweichung = {}, [], 0, []
+    for nr, poly in enumerate(formen):
+        w, u, o, n = poly.bounds
+        gx, gy = np.meshgrid(np.arange(np.floor(w) + .5, o), np.arange(np.floor(u) + .5, n))
+        gx, gy = gx.ravel(), gy.ravel()
+        kern = shapely.contains_xy(poly.buffer(-.7), gx, gy)
+        gx, gy = gx[kern], gy[kern]
+        z_, s_ = (bbox[3] - gy - .5).astype(int), (gx - bbox[0] - .5).astype(int)
+        nah = [i for i in suche.query(poly.buffer(1.5)) if i != nr]
+        try:
+            modell = hausmodell(poly, np.column_stack([gx, gy]), dom[z_, s_].astype(float), ost[z_, s_], nord[z_, s_],
+                                rest[z_, s_], boden, shapely.unary_union(formen.values[nah]) if nah else None, kacheln)
+        except (shapely.errors.GEOSException, np.linalg.LinAlgError) as fehler:
+            print(f"  Gebäude {nr} übersprungen: {fehler}")
+            continue
+        if modell is None:
             continue
         gebaut += 1
-        pkt, tri, wand = netz
-        waende.append(np.column_stack([wand, np.full(len(wand), gebaut)]))
-        m = pkt[tri].mean(1)
+        tri, wand, fehler, _ = modell
+        abweichung.append(fehler)
+        waende.append(np.column_stack([wand, np.full(len(wand), gebaut), np.full(len(wand), poly.area)]))
+        m = tri.mean(1)
         ks = np.clip(((m[:, 0] - bbox[0]) // k).astype(int), 0, spalten - 1)
         kr = np.clip(((bbox[3] - m[:, 1]) // k).astype(int), 0, zeilen - 1)
         for schl in set(zip(kr.tolist(), ks.tolist())):
-            t = tri[(kr == schl[0]) & (ks == schl[1])]
-            nutz, neu = np.unique(t, return_inverse=True)
-            pl, tl, offset = eimer.setdefault(schl, [[], [], 0])
-            pl.append(pkt[nutz]); tl.append(neu.reshape(-1, 3) + offset)
-            eimer[schl][2] += len(nutz)
+            eimer.setdefault(schl, []).append(tri[(kr == schl[0]) & (ks == schl[1])])
     blob, verz = bytearray(), {}
-    for (r, s), (pl, tl, _) in eimer.items():
-        pt, tr = np.vstack(pl), np.vstack(tl).astype("<u4")
-        verz[f"{r}_{s}"] = [len(blob), len(pt), len(tr)]
-        blob += (pt - [bbox[0], bbox[1], zmin]).astype("<f4").tobytes() + tr.tobytes()
+    for (r, s), liste in eimer.items():
+        t = np.concatenate(liste).reshape(-1, 3) - [bbox[0], bbox[1], zmin]
+        verz[f"{r}_{s}"] = [len(blob), len(t)]
+        blob += t.astype("<f4").tobytes()
     schreibe(p.ziel / "daecher.bin", bytes(blob))
-    wa = np.vstack(waende) if waende else np.zeros((0, 8))
-    if len(wa):
-        wa[:, [0, 2]] -= bbox[0]; wa[:, [1, 3]] -= bbox[1]; wa[:, 4:7] -= zmin
+    wa = np.vstack(waende) if waende else np.zeros((0, 14))
+    wa[:, [0, 2]] -= bbox[0]; wa[:, [1, 3]] -= bbox[1]; wa[:, 4:9] -= zmin
     schreibe(p.ziel / "waende.bin", wa.astype("<f4").tobytes())
+    if abweichung:
+        print(f"Dächer: mittlere Abweichung zum Laserscan {np.median(abweichung)*100:.0f} cm")
 
     # Luftbild: volle Auflösung (nah) und kleine Vorschau (fern)
     klein, uebersicht = 512, np.zeros((zeilen * k, spalten * k, 3), "uint8")

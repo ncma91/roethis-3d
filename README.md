@@ -43,12 +43,12 @@ Koordinatensystem ist durchgehend EPSG:31254 (MGI / Austria GK West).
 ## Wie die Karte entsteht
 
 - **Gelände:** Geländemodell, im Viewer auf 4 m gerastert (`gelaende_raster_m`), mit Luftbild überzogen.
-- **Gebäude:** Grundriss aus dem Kataster, Dachform aus dem Oberflächenmodell, Dachfarbe aus dem Luftbild.
+- **Gebäude:** Grundriss aus dem Kataster. Ebene Dachflächen, Firste und Stufen werden im Oberflächenmodell erkannt (`scripts/gebaeude.py`), die Dachfarbe stammt aus dem Luftbild. Dachvorsprung, Wandfarbe, Holzverschalung und Fenster sind **angedeutet** und nicht vermessen.
 - **Bäume:** Hochpunkte im Oberflächenmodell. Standort, Höhe und Farbe stammen aus den Daten, Kronenbreite und Baumart sind geschätzt.
 
 ## Grenzen
 
-- Fassaden sind einfarbig, weil die Quellen keine Fassadenbilder enthalten.
+- Echte Fassaden fehlen, weil die Quellen keine Fassadenbilder enthalten. Google Street View darf dafür nicht verwendet werden. Eigene Fotos oder Mapillary-Bilder (CC BY-SA) wären möglich.
 - Neubauten nach dem Laserscan fehlen in 3D, sind aber eventuell im Luftbild sichtbar.
 - Das Kataster ist ein Stichtagsstand und kein Ersatz für einen amtlichen Auszug.
 

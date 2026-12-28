@@ -62,7 +62,7 @@ async function start() {
   for (const w of roh) if (w > hoechst) hoechst = w;
   stil.uMax.value = K.zmin + hoechst * K.zskala;
   const machMaterial = karte => {
-    const m = new THREE.MeshLambertMaterial({ map: karte });
+    const m = new THREE.MeshLambertMaterial({ map: karte, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, stil);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH;')
@@ -124,7 +124,7 @@ async function start() {
 
     const e = K.daecher[`${r}_${s}`];
     if (e) {
-      const [ab, np, nt] = e;
+      const [ab, np] = e;
       const q = new Float32Array(dach, ab, np * 3), dp = new Float32Array(np * 3), du = new Float32Array(np * 2);
       for (let i = 0; i < np; i++) {
         const x = q[i * 3], y = q[i * 3 + 1];
@@ -134,7 +134,6 @@ async function start() {
       const dg = new THREE.BufferGeometry();
       dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
       dg.setAttribute('uv', new THREE.BufferAttribute(du, 2));
-      dg.setIndex(new THREE.BufferAttribute(new Uint32Array(dach, ab + np * 12, nt * 3), 1));
       dg.computeVertexNormals();
       const dm = new THREE.Mesh(dg, mat);
       dm.castShadow = dm.receiveShadow = true;
@@ -143,22 +142,89 @@ async function start() {
     status.textContent = `Karte wird geladen … ${Math.round(kacheln.length / (K.zeilen * K.spalten) * 100)} %`;
   }
 
-  // --- Wände ---
+  // --- Wände: Lage und Höhe aus den Daten, Farbe und Fenster sind angedeutet ---
+  const fenster = { uFenster: { value: 1 } };
   {
-    const w = new Float32Array(wand), n = w.length / 8;
-    const p = new Float32Array(n * 18), f = new Float32Array(n * 18), c = new THREE.Color();
+    const w = new Float32Array(wand), n = w.length / 14;
+    const p = new Float32Array(n * 18), f = new Float32Array(n * 18), nr = new Float32Array(n * 18);
+    const a1 = new Float32Array(n * 24), a2 = new Float32Array(n * 24), c = new THREE.Color();
+    const putz = [0xf1ede3, 0xe9e4d8, 0xf5f3ee, 0xe8dcc0, 0xdcd9d2, 0xeadfcf, 0xd9d2c4, 0xf0e6cf];
+    const holztoene = [0x7d6a58, 0x6a5b4e, 0x95826d, 0x8a857c];
+    const zufall = (id, k) => Math.abs(Math.sin(id * 78.233 + k * 37.719) * 43758.5453) % 1;
     for (let i = 0; i < n; i++) {
-      const [x1, y1, x2, y2, z1, z2, z0, id] = w.subarray(i * 8, i * 8 + 8);
-      p.set([x1, z0, -y1, x2, z0, -y2, x2, z2, -y2, x1, z0, -y1, x2, z2, -y2, x1, z1, -y1], i * 18);
-      const zufall = Math.abs(Math.sin(id * 78.233) * 43758.5) % 1;
-      c.setHSL(.09 + zufall * .04, .12 + zufall * .15, .8 + (zufall * 7 % 1) * .1);
-      for (let k = 0; k < 6; k++) f.set([c.r, c.g, c.b], i * 18 + k * 3);
+      const [x1, y1, x2, y2, o1, o2, u1, u2, basis, versatz, lang, art, id, flaeche] = w.subarray(i * 14, i * 14 + 14);
+      const L = Math.hypot(x2 - x1, y2 - y1) || 1, tief = art === 0 ? .8 : 0;
+      p.set([x1, u1 - tief, -y1, x2, u2 - tief, -y2, x2, o2, -y2, x1, u1 - tief, -y1, x2, o2, -y2, x1, o1, -y1], i * 18);
+      const klein = flaeche < 45, halle = flaeche > 700;
+      const z = zufall(id, 1);
+      if (art === 1) c.setHex(0x5b4a3c);
+      else if (klein ? z < .5 : z < .08 && flaeche < 350) c.setHex(holztoene[zufall(id, 2) * 4 | 0]);
+      else c.setHex(putz[zufall(id, 2) * 8 | 0]);
+      if (art === 2) c.multiplyScalar(.9);
+      const nx = (y2 - y1) / L, nz = (x2 - x1) / L;
+      const typ = art !== 0 || klein ? 0 : halle ? 2 : 1;
+      // Bei einem Teil der Wohnhäuser ist das Obergeschoss verschalt, wie in der Gegend üblich
+      const verschalt = typ === 1 && flaeche < 350 && z > .8 ? 1 : 0;
+      const oben = [0, 0, 1, 0, 1, 1], ende = [0, 1, 1, 0, 1, 0];
+      for (let k = 0; k < 6; k++) {
+        f.set([c.r, c.g, c.b], i * 18 + k * 3);
+        nr.set([nx, 0, nz], i * 18 + k * 3);
+        const e = ende[k];
+        // a1: Weg entlang der Wand, Wandlänge, Höhe über Sockel, Wandoberkante über Sockel
+        a1.set([versatz + e * L, lang, (oben[k] ? (e ? o2 : o1) : (e ? u2 : u1) - tief) - basis, (e ? o2 : o1) - basis], i * 24 + k * 4);
+        a2.set([(e ? u2 : u1) - basis, typ, verschalt, zufall(id, 3)], i * 24 + k * 4);
+      }
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nr, 3));
     g.setAttribute('color', new THREE.BufferAttribute(f, 3));
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    g.setAttribute('a1', new THREE.BufferAttribute(a1, 4));
+    g.setAttribute('a2', new THREE.BufferAttribute(a2, 4));
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
+    mat.onBeforeCompile = s => {
+      Object.assign(s.uniforms, fenster);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 a1, a2; varying vec4 vA, vB;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvA = a1; vB = a2;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec4 vA, vB; uniform float uFenster;
+        float feld(vec2 p, vec2 halb, vec2 weich) {
+          vec2 d = smoothstep(halb + weich, halb - weich, abs(p));
+          return d.x * d.y;
+        }`).replace('#include <color_fragment>', `#include <color_fragment>
+        if (uFenster > .5 && vB.y > -.5) {
+          float zufall = floor(vB.w * 997.) / 997.;
+          float h = vA.z, u = vA.x, lang = vA.y;
+          vec2 px = vec2(fwidth(u), fwidth(h));
+          float stock = vB.y > 1.5 ? 3.6 : 2.75;
+          // Sockel und verschaltes Obergeschoss
+          if (vB.y > .5) diffuseColor.rgb *= mix(1., .72, smoothstep(px.y, -px.y, h - .35));
+          if (vB.z > .5) {
+            float v = smoothstep(-px.y, px.y, h - stock);
+            float fuge = 1. - .22 * smoothstep(.02 + px.x, .02, abs(fract(u / .16) - .5) * .16) * step(px.x, .08);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.17, .125, .09), vec3(.25, .235, .21), zufall) * fuge, v);
+          }
+          if (vB.y > .5 && lang > 2.4) {
+            float weite = vB.y > 1.5 ? 4.2 : 2.7 + zufall * .7;
+            float anzahl = max(1., floor((lang - .8) / weite));
+            float abstand = lang / anzahl;
+            float spalte = floor(u / abstand), etage = floor(h / stock);
+            vec2 p = vec2(u - (spalte + .5) * abstand, h - etage * stock - 1.55);
+            // je Fenster leicht unterschiedlich; im Erdgeschoss einzelne Terrassentüren
+            float w = fract(sin(spalte * 12.99 + etage * 78.23 + zufall * 311.7 + floor(lang * 10.)) * 43758.5);
+            vec2 halb = vB.y > 1.5 ? vec2(1.5, .5) : vec2(w > .7 ? .85 : .55, .66);
+            if (vB.y < 1.5 && etage < .5 && w > .8) { halb.y = 1.05; p.y += .4; }
+            float oben = etage * stock + 1.55 + .85, unten = etage * stock + .75;
+            float platz = step(oben, vA.w) * step(vB.x, unten) * step(-.5, etage) * step(w, .92);
+            float rahmen = feld(p, halb + .09, px * .7) * platz, glas = feld(p, halb, px * .7) * platz;
+            glas *= 1. - smoothstep(.035 + px.x, .035, abs(p.x)) * step(px.x, .12);
+            vec3 scheibe = mix(vec3(.05, .07, .09), vec3(.24, .31, .37), clamp(p.y / halb.y * .5 + .5, 0., 1.) * (.4 + .6 * w));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .85, .82), rahmen);
+            diffuseColor.rgb = mix(diffuseColor.rgb, scheibe, glas);
+          }
+        }`);
+    };
+    const m = new THREE.Mesh(g, mat);
     m.castShadow = m.receiveShadow = true;
     daecher.add(m);
   }
@@ -174,15 +240,27 @@ async function start() {
       if (!eimer.has(schl)) eimer.set(schl, []);
       eimer.get(schl).push(i);
     }
-    const kugel = new THREE.IcosahedronGeometry(1, handy ? 0 : 1), kegel = new THREE.ConeGeometry(1, 1, 7);
-    const mat = new THREE.MeshLambertMaterial(), m4 = new THREE.Matrix4(), c = new THREE.Color();
+    const kugel = new THREE.IcosahedronGeometry(1, handy ? 0 : 1), kegel = new THREE.ConeGeometry(1, 1, 7, 2);
+    // Kronen unregelmäßig verformen, unten dunkler
+    for (const [g, staerke] of [[kugel, .3], [kegel, .22]]) {
+      const p = g.attributes.position, f = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const d = 1 + staerke * Math.sin(x * 7.1 + y * 5.3) * Math.cos(z * 6.7 - y * 9.1);
+        p.setXYZ(i, x * d, g === kugel ? y * (1 + (d - 1) * .5) : y, z * d);
+        f.fill(g === kugel ? .82 + .3 * y : .85 + .4 * y, i * 3, i * 3 + 3);
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(f, 3));
+    }
+   
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), m4 = new THREE.Matrix4(), c = new THREE.Color();
     for (const [schl, liste] of eimer) {
       const nadel = schl.endsWith('true');
       const im = new THREE.InstancedMesh(nadel ? kegel : kugel, mat, liste.length);
       liste.forEach((i, k) => {
         const [x, y, z, h, r, R, G, Bl] = b.subarray(i, i + 8);
-        if (nadel) m4.makeScale(r * 1.15, h, r * 1.15).setPosition(x, z + h / 2, -y);
-        else m4.makeScale(r * 1.8, h * .45, r * 1.8).setPosition(x, z + h * .54, -y);
+        if (nadel) m4.makeRotationY(i).scale(new THREE.Vector3(r * 1.15, h, r * 1.15)).setPosition(x, z + h / 2, -y);
+        else m4.makeRotationY(i).scale(new THREE.Vector3(r * 1.9, h * .46, r * 1.9)).setPosition(x, z + h * .52, -y);
         im.setMatrixAt(k, m4);
         im.setColorAt(k, c.setRGB(R * 1.15, G * 1.2, Bl * 1.05, THREE.SRGBColorSpace));
       });
@@ -294,6 +372,7 @@ async function start() {
   for (const r of document.getElementsByName('modus')) r.addEventListener('change', () => { stil.uModus.value = +r.value; neu(); });
   $('e-linien').addEventListener('change', e => { stil.uLinien.value = +e.target.checked; neu(); });
   $('e-haus').addEventListener('change', e => { daecher.visible = e.target.checked; neu(); });
+  $('e-fenster').addEventListener('change', e => { fenster.uFenster.value = +e.target.checked; neu(); });
   $('e-baum').addEventListener('change', e => { baeume.visible = e.target.checked; neu(); });
   $('e-kataster').addEventListener('change', e => zeigeGrund(e.target.checked).catch(console.error));
 
