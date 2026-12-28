@@ -2,7 +2,7 @@
 
 Aufruf:  python tests/test_ablauf.py [zielordner]     (Ergebnis nur zum Testen, zeigt nicht Röthis)
 """
-import io, json, subprocess, sys, tempfile, threading, zipfile
+import gzip, io, json, subprocess, sys, tempfile, threading, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -133,11 +133,11 @@ def main():
         lauf(WURZEL / "scripts/daten_holen.py", "--config", t / "config.json", "--ziel", t / "data", "--cache", t / "cache")
         lauf(WURZEL / "scripts/karte_bauen.py", "--config", t / "config.json", "--daten", t / "data", "--ziel", ziel)
         k = json.loads((ziel / "karte.json").read_text("utf-8"))
-        g = np.fromfile(ziel / "gelaende.bin", "<u2").reshape(k["zeilen"] * 128 + 1, -1) * k["zskala"] + k["zmin"]
+        g = np.frombuffer(gzip.decompress((ziel / "gelaende.bin.gz").read_bytes()), "<u2").reshape(k["zeilen"] * 128 + 1, -1) * k["zskala"] + k["zmin"]
         for x, y in [(X0 + 100, Y0 + 100), (X0 + 900, Y0 + 300)]:
             ist = g[round((k["bbox"][3] - y) / 4), round((x - k["bbox"][0]) / 4)]
             assert abs(ist - boden(x, y)) < 1.5, (ist, boden(x, y))
-        w = np.fromfile(ziel / "waende.bin", "<f4").reshape(-1, 8)
+        w = np.frombuffer(gzip.decompress((ziel / "waende.bin.gz").read_bytes()), "<f4").reshape(-1, 8)
         assert len(np.unique(w[:, 7])) == len(haeuser)
         print("Test bestanden")
 

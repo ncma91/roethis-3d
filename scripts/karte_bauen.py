@@ -2,7 +2,7 @@
 
 Aufruf:  python scripts/karte_bauen.py [--config config.json] [--daten data] [--ziel web/data]
 """
-import argparse, json, shutil
+import argparse, gzip, json, shutil
 from pathlib import Path
 
 import geopandas as gpd
@@ -15,6 +15,11 @@ from scipy import ndimage as nd
 from scipy.spatial import Delaunay, QhullError
 
 GEBAEUDE = 41  # Nutzungscode "Gebäude" laut BEV-Schnittstellenbeschreibung
+
+
+def schreibe(pfad, daten):
+    """Gepackt ablegen; der Viewer entpackt selbst (DecompressionStream)."""
+    pfad.with_name(pfad.name + ".gz").write_bytes(gzip.compress(daten, 9, mtime=0))
 
 
 def lies(pfad):
@@ -136,7 +141,7 @@ def main():
     zmin = float(np.floor(gitter.min() - 5))
     zskala = float((max(dom.max(), gitter.max()) + 5 - zmin) / 65535)
     q = lambda z: np.clip(np.round((z - zmin) / zskala), 0, 65535).astype("<u2")
-    q(gitter).tofile(p.ziel / "gelaende.bin")
+    schreibe(p.ziel / "gelaende.bin", q(gitter).tobytes())
 
     # Gebäude, Dachdreiecke nach Luftbildkachel sortiert
     eimer = {}
@@ -162,11 +167,11 @@ def main():
         pt, tr = np.vstack(pl), np.vstack(tl).astype("<u4")
         verz[f"{r}_{s}"] = [len(blob), len(pt), len(tr)]
         blob += (pt - [bbox[0], bbox[1], zmin]).astype("<f4").tobytes() + tr.tobytes()
-    (p.ziel / "daecher.bin").write_bytes(blob)
+    schreibe(p.ziel / "daecher.bin", bytes(blob))
     wa = np.vstack(waende) if waende else np.zeros((0, 8))
     if len(wa):
         wa[:, [0, 2]] -= bbox[0]; wa[:, [1, 3]] -= bbox[1]; wa[:, 4:7] -= zmin
-    wa.astype("<f4").tofile(p.ziel / "waende.bin")
+    schreibe(p.ziel / "waende.bin", wa.astype("<f4").tobytes())
 
     # Luftbild: volle Auflösung (nah) und kleine Vorschau (fern)
     klein, uebersicht = 512, np.zeros((zeilen * k, spalten * k, 3), "uint8")
@@ -183,15 +188,16 @@ def main():
     farbe = lambda r, s: weich[r, s] / 255
     b = baeume(dom - dgm, dgm, nd.binary_dilation(maske, iterations=2), bbox, None, farbe)
     b[:, 0] -= bbox[0]; b[:, 1] -= bbox[1]; b[:, 2] -= zmin
-    b.astype("<f4").tofile(p.ziel / "baeume.bin")
+    schreibe(p.ziel / "baeume.bin", b.astype("<f4").tobytes())
 
     # Grundstücke (nur Grenze und Nummer, keine Eigentümerdaten)
-    ausschnitt = gst.explode(index_parts=False)
+    ausschnitt = gst.assign(m2=gst.area.round().astype(int), geometry=gst.geometry.make_valid())
+    ausschnitt = ausschnitt.clip(shapely.box(*bbox)).explode(index_parts=False)
     ausschnitt = ausschnitt[ausschnitt.geom_type == "Polygon"]
-    liste = [[str(z.KG).zfill(5), str(z.GNR),
+    liste = [[str(z.KG).zfill(5), str(z.GNR), z.m2,
               [np.round(np.asarray(ring.coords)[:, :2] - [bbox[0], bbox[1]], 2).tolist()
                for ring in [z.geometry.exterior, *z.geometry.interiors]]] for z in ausschnitt.itertuples()]
-    (p.ziel / "grundstuecke.json").write_text(json.dumps(liste, separators=(",", ":")), "utf-8")
+    schreibe(p.ziel / "grundstuecke.json", json.dumps(liste, separators=(",", ":")).encode())
 
     ort = gst[gst["KG"].astype(str).str.zfill(5) == cfg["kg_nummer"]].union_all()
     mitte = ort.centroid

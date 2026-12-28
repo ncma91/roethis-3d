@@ -8,7 +8,8 @@ const handy = matchMedia('(pointer: coarse)').matches;
 const hole = async (name, art) => {
   const r = await fetch('data/' + name);
   if (!r.ok) throw new Error(`${name}: ${r.status}`);
-  return r[art]();
+  if (!name.endsWith('.gz')) return r[art]();
+  return new Response(r.body.pipeThrough(new DecompressionStream('gzip')))[art]();
 };
 
 start().catch(fehler => {
@@ -20,7 +21,7 @@ start().catch(fehler => {
 async function start() {
   const K = await hole('karte.json', 'json');
   const [gel, dach, wand, baum] = await Promise.all(
-    ['gelaende.bin', 'daecher.bin', 'waende.bin', 'baeume.bin'].map(n => hole(n, 'arrayBuffer')));
+    ['gelaende.bin.gz', 'daecher.bin.gz', 'waende.bin.gz', 'baeume.bin.gz'].map(n => hole(n, 'arrayBuffer')));
   document.title = `${K.ort} in 3D`;
   $('quelle').textContent = K.namensnennung;
 
@@ -169,17 +170,17 @@ async function start() {
       if (!eimer.has(schl)) eimer.set(schl, []);
       eimer.get(schl).push(i);
     }
-    const kugel = new THREE.IcosahedronGeometry(1, 1), kegel = new THREE.ConeGeometry(1, 1, 7);
+    const kugel = new THREE.IcosahedronGeometry(1, handy ? 0 : 1), kegel = new THREE.ConeGeometry(1, 1, 7);
     const mat = new THREE.MeshLambertMaterial(), m4 = new THREE.Matrix4(), c = new THREE.Color();
     for (const [schl, liste] of eimer) {
       const nadel = schl.endsWith('true');
       const im = new THREE.InstancedMesh(nadel ? kegel : kugel, mat, liste.length);
       liste.forEach((i, k) => {
         const [x, y, z, h, r, R, G, Bl] = b.subarray(i, i + 8);
-        if (nadel) m4.makeScale(r, h, r).setPosition(x, z + h / 2, -y);
-        else m4.makeScale(r * 1.25, h * .5, r * 1.25).setPosition(x, z + h * .5, -y);
+        if (nadel) m4.makeScale(r * 1.15, h, r * 1.15).setPosition(x, z + h / 2, -y);
+        else m4.makeScale(r * 1.8, h * .45, r * 1.8).setPosition(x, z + h * .54, -y);
         im.setMatrixAt(k, m4);
-        im.setColorAt(k, c.setRGB(R, G, Bl, THREE.SRGBColorSpace));
+        im.setColorAt(k, c.setRGB(R * 1.15, G * 1.2, Bl * 1.05, THREE.SRGBColorSpace));
       });
       im.castShadow = true;
       im.computeBoundingSphere();
@@ -204,8 +205,8 @@ async function start() {
   };
   const zeigeGrund = async an => {
     if (an && !grund) {
-      grund = await hole('grundstuecke.json', 'json');
-      grundLinien = linie(grund.flatMap(g => g[2]), 0xffffff, .5);
+      grund = await hole('grundstuecke.json.gz', 'json');
+      grundLinien = linie(grund.flatMap(g => g[3]), 0xffffff, .5);
       szene.add(grundLinien);
     }
     if (grundLinien) grundLinien.visible = $('e-kataster').checked;
@@ -220,18 +221,15 @@ async function start() {
     }
     return d;
   };
-  const flaeche = ring => Math.abs(ring.reduce((s, [x, y], i) => {
-    const [u, v] = ring[(i + 1) % ring.length]; return s + x * v - u * y; }, 0)) / 2;
   function waehle(g) {
     if (auswahl) { szene.remove(auswahl); auswahl.geometry.dispose(); auswahl.material.dispose(); auswahl = null; }
     $('info').hidden = !g;
     if (g) {
-      auswahl = linie(g[2], 0xffc400, .9);
+      auswahl = linie(g[3], 0xffc400, .9);
       szene.add(auswahl);
-      const m2 = flaeche(g[2][0]) - g[2].slice(1).reduce((s, r) => s + flaeche(r), 0);
       const titel = document.createElement('strong');
       titel.textContent = `Grundstück ${g[1]}`;
-      $('info').replaceChildren(titel, `KG ${g[0]} · ca. ${Math.round(m2).toLocaleString('de-AT')} m²`);
+      $('info').replaceChildren(titel, `KG ${g[0]} · ca. ${g[2].toLocaleString('de-AT')} m²`);
     }
     neu();
   }
@@ -244,7 +242,7 @@ async function start() {
     const t = strahl.intersectObjects(gelaende.children)[0];
     if (!t) return waehle(null);
     const x = t.point.x, y = -t.point.z;
-    waehle(grund.find(g => imRing(g[2][0], x, y) && !g[2].slice(1).some(r => imRing(r, x, y))) || null);
+    waehle(grund.find(g => imRing(g[3][0], x, y) && !g[3].slice(1).some(r => imRing(r, x, y))) || null);
   });
 
   // --- Kamera, Sonne, Bildwechsel ---

@@ -2,7 +2,7 @@
 
 Realistische 3D-Karte der Gemeinde Röthis (Vorarlberg, KG 92119) im Browser, gebaut aus offenen amtlichen Geodaten.
 
-**Stand:** Pipeline und Viewer sind fertig und mit erfundenen Testdaten geprüft. Die echten Geodaten lädt der erste Lauf nach `data/`.
+Die Karte erscheint nach der Veröffentlichung unter https://ncma91.github.io/roethis-3d/
 
 ## Online stellen
 
