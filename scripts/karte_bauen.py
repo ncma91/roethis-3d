@@ -14,6 +14,7 @@ from rasterio.features import rasterize
 from scipy import ndimage as nd
 
 import details
+import orte
 from gebaeude import hausmodell, neigungen, teile
 from vegetation import baeume
 
@@ -107,6 +108,8 @@ def main():
             bbox[0] + s * k - versatz[0], bbox[3] - (r + 1) * k - versatz[1],
             bbox[0] + (s + 1) * k - versatz[0], bbox[3] - r * k - versatz[1])))]
 
+    kirche = {int(i) for q in orte.kirchen(cfg, p.daten) for i in suche.query(q.buffer(2), predicate="intersects")}
+    kirche |= {int(j) for i in kirche for j in suche.query(formen[i].buffer(.4), predicate="intersects")}  # angebauter Turm
     eimer, waende, gebaut, abweichung = {}, [], 0, []
     for nr, poly in enumerate(formen):
         w, u, o, n = poly.bounds
@@ -127,7 +130,7 @@ def main():
         gebaut += 1
         tri, wand, fehler, _ = modell
         abweichung.append(fehler)
-        waende.append(np.column_stack([wand, np.full(len(wand), gebaut), np.full(len(wand), poly.area)]))
+        waende.append(np.column_stack([wand, np.full(len(wand), gebaut), np.full(len(wand), 1e6 if nr in kirche else poly.area)]))
         m = tri.mean(1)
         ks = np.clip(((m[:, 0] - bbox[0]) // k).astype(int), 0, spalten - 1)
         kr = np.clip(((bbox[3] - m[:, 1]) // k).astype(int), 0, zeilen - 1)
@@ -163,6 +166,14 @@ def main():
             voll[r*px:(r+1)*px, s*px:(s+1)*px] = np.asarray(Image.open(p.daten / f"luftbild/{r:02d}_{s:02d}.jpg").convert("RGB"))
     dinge, ohne_baeume = details.baue(cfg, p.daten, bbox, gst, nfl, haus, dom - dgm, voll, k / px)
     del voll
+    ortsdaten, adressen = orte.baue(cfg, p.daten, bbox)
+    schreibe(p.ziel / "orte.json", json.dumps(ortsdaten, separators=(",", ":"), ensure_ascii=False).encode())
+    schreibe(p.ziel / "adressen.json", json.dumps(adressen, separators=(",", ":"), ensure_ascii=False).encode())
+    feines = p.daten / "luftbild_fein/stand.json"
+    fein = json.loads(feines.read_text()) if feines.exists() else None
+    if fein:
+        for r, s in fein["kacheln"]:
+            shutil.copy(p.daten / f"luftbild_fein/{r:02d}_{s:02d}.jpg", p.ziel / f"fein_{r}_{s}.jpg")
     schreibe(p.ziel / "details.json", json.dumps(dinge, separators=(",", ":")).encode())
 
     # Bäume, 12 Byte je Baum: x y z Höhe (uint16), Radius+Art R G B (uint8)
@@ -197,7 +208,7 @@ def main():
         mitte = shapely.Point(np.median(wohn.centroid.x), np.median(wohn.centroid.y))
     (p.ziel / "karte.json").write_text(json.dumps({
         "ort": cfg["ort"], "kg": cfg["kg_nummer"], "bbox": bbox, "kachel": k, "spalten": spalten, "zeilen": zeilen,
-        "schritt": schritt, "zmin": zmin, "zskala": zskala, "daecher": verz,
+        "schritt": schritt, "fein": fein, "zmin": zmin, "zskala": zskala, "daecher": verz,
         "mitte": [mitte.x - bbox[0], mitte.y - bbox[1]], "namensnennung": cfg["namensnennung"]},
         ensure_ascii=False), "utf-8")
     mb = sum(f.stat().st_size for f in p.ziel.iterdir()) / 1e6

@@ -11,13 +11,29 @@
 <body>
 <canvas id="karte" aria-label="3D-Karte, mit Maus oder Finger bewegen"></canvas>
 <div id="status" role="status">Karte wird geladen …</div>
-<div id="info" hidden></div>
+<div id="schilder"></div>
+<form id="suche" role="search">
+  <input id="suchfeld" type="search" placeholder="Ort, Straße oder Adresse" aria-label="Ort, Straße oder Adresse suchen" autocomplete="off" aria-controls="treffer" aria-expanded="false">
+  <div id="treffer" hidden></div>
+</form>
+<div id="info" aria-live="polite" hidden></div>
 <details id="menue">
   <summary>Ebenen</summary>
   <fieldset>
     <legend>Oberfläche</legend>
     <label><input type="radio" name="modus" value="0" checked> Luftbild</label>
     <label><input type="radio" name="modus" value="1"> Höhenkarte</label>
+  </fieldset>
+  <fieldset>
+    <legend>Orte und Wege</legend>
+    <label><input type="checkbox" data-orte="wege" checked> Wander- und Radwege</label>
+    <label><input type="checkbox" data-orte="ort kultur" checked> Orte, Kirchen, Kultur</label>
+    <label><input type="checkbox" data-orte="freizeit" checked> Spiel, Sport, Parcours</label>
+    <label><input type="checkbox" data-orte="essen" checked> Essen und Einkaufen</label>
+    <label><input type="checkbox" data-orte="service" checked> Schulen und Service</label>
+    <label><input type="checkbox" data-orte="halt"> Haltestellen</label>
+    <label><input type="checkbox" data-orte="betrieb"> Betriebe</label>
+    <label><input type="checkbox" data-orte="strassen" checked> Straßennamen</label>
   </fieldset>
   <fieldset>
     <legend>Einblenden</legend>

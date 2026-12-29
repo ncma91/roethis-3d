@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MapControls } from './lib/MapControls.js';
 import { machBaeume } from './baeume.js?v=lokal';
 import { machDetails } from './details.js?v=lokal';
+import { machOrte } from './orte.js?v=lokal';
 
 // Versionskennung aus index.html: verhindert, dass alte und neue Dateien aus dem Cache gemischt werden.
 const version = new URL(import.meta.url).search;
@@ -25,6 +26,7 @@ start().catch(fehler => {
 });
 
 async function start() {
+  let offen = true;
   const K = await hole('karte.json', 'json');
   const [gel, dach, wand, baum] = await Promise.all(
     ['gelaende.bin.gz', 'daecher.bin.gz', 'waende.bin.gz', 'baeume.bin.gz'].map(n => hole(n, 'arrayBuffer')));
@@ -63,18 +65,34 @@ async function start() {
   let hoechst = 0;
   for (const w of roh) if (w > hoechst) hoechst = w;
   stil.uMax.value = K.zmin + hoechst * K.zskala;
+  // Feines Luftbild (10 cm): ein Fenster aus n x n Kacheln wandert mit dem Blick, ringförmig adressiert
+  const F = K.fein && renderer.capabilities.maxTextureSize >= 5120 ? K.fein : null, FN = handy ? 3 : 4;
+  const fein = { uFein: { value: null }, uFeinPlatz: { value: Array.from({ length: 16 }, () => new THREE.Vector2(-9, -9)) } };
+  if (F) {
+    const t = new THREE.FramebufferTexture(FN * F.px, FN * F.px);
+    Object.assign(t, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+      wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()), flipY: false });
+    renderer.initTexture(t);
+    fein.uFein.value = t;
+  }
   const machMaterial = karte => {
     const m = new THREE.MeshLambertMaterial({ map: karte, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, stil);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvH = position.y;');
+      Object.assign(s.uniforms, stil, F ? fein : {});
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH; varying vec2 vSued;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvH = position.y; vSued = vec2(position.x, position.z + ${H.toFixed(1)});`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying float vH; uniform float uModus, uLinien, uMin, uMax;
+        varying float vH; varying vec2 vSued; ${F ? `uniform sampler2D uFein; uniform vec2 uFeinPlatz[16];` : ''}
+        uniform float uModus, uLinien, uMin, uMax;
         vec3 rampe(float t) {
           vec3 a = vec3(.16,.40,.22), b = vec3(.62,.70,.34), c = vec3(.80,.62,.34), d = vec3(.93,.91,.86);
           return t < .33 ? mix(a, b, t / .33) : t < .66 ? mix(b, c, (t - .33) / .33) : mix(c, d, (t - .66) / .34);
         }`).replace('#include <map_fragment>', `#include <map_fragment>
+        ${F ? `{
+          vec2 t = vSued / ${F.kachel.toFixed(1)}, id = floor(t), dx = dFdx(t) / ${FN}., dy = dFdy(t) / ${FN}.;
+          ivec2 pl = ivec2(mod(id, ${FN}.));
+          if (distance(uFeinPlatz[pl.y * ${FN} + pl.x], id) < .1) diffuseColor.rgb = textureGrad(uFein, t / ${FN}., dx, dy).rgb;
+        }` : ''}
         if (uModus > .5) diffuseColor.rgb = rampe(clamp(vH / (uMax - uMin), 0., 1.));
         if (uLinien > .5) {
           float h = vH + uMin, f5 = fwidth(h / 10.), f50 = fwidth(h / 50.);
@@ -157,14 +175,15 @@ async function start() {
       const [x1, y1, x2, y2, o1, o2, u1, u2, basis, versatz, lang, art, id, flaeche] = w.subarray(i * 14, i * 14 + 14);
       const L = Math.hypot(x2 - x1, y2 - y1) || 1, tief = art === 0 ? .8 : 0;
       p.set([x1, u1 - tief, -y1, x2, u2 - tief, -y2, x2, o2, -y2, x1, u1 - tief, -y1, x2, o2, -y2, x1, o1, -y1], i * 18);
-      const klein = flaeche < 45, halle = flaeche > 700;
+      const kirche = flaeche > 9e5, klein = flaeche < 45, halle = flaeche > 700;
       const z = zufall(id, 1);
       if (art === 1) c.setHex(0x5b4a3c);
       else if (klein ? z < .5 : z < .08 && flaeche < 350) c.setHex(holztoene[zufall(id, 2) * 4 | 0]);
+      else if (kirche) c.setHex(0xf0ece0);
       else c.setHex(putz[zufall(id, 2) * 8 | 0]);
       if (art === 2) c.multiplyScalar(.9);
       const nx = (y2 - y1) / L, nz = (x2 - x1) / L;
-      const typ = art !== 0 || klein ? 0 : halle ? 2 : 1;
+      const typ = art !== 0 || klein ? 0 : kirche ? 3 : halle ? 2 : 1;
       // Bei einem Teil der Wohnhäuser ist das Obergeschoss verschalt, wie in der Gegend üblich
       const verschalt = typ === 1 && flaeche < 350 && z > .8 ? 1 : 0;
       const oben = [0, 0, 1, 0, 1, 1], ende = [0, 1, 1, 0, 1, 0];
@@ -206,7 +225,15 @@ async function start() {
             float fuge = 1. - .22 * smoothstep(.02 + px.x, .02, abs(fract(u / .16) - .5) * .16) * step(px.x, .08);
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.17, .125, .09), vec3(.25, .235, .21), zufall) * fuge, v);
           }
-          if (vB.y > .5 && lang > 2.4) {
+          if (vB.y > 2.5) { // Kirche: hohe Rundbogenfenster
+            float n = max(1., floor(lang / 4.6)), a = lang / n, b = .5, H = min(vA.w - 1.6, 7.5);
+            vec2 p = vec2(u - (floor(u / a) + .5) * a, h);
+            float da = step(3.2, lang) * step(5.2, vA.w) * step(vB.x, 1.8);
+            float d = p.y > H - b ? length(p - vec2(0., H - b)) - b : max(abs(p.x) - b, 2.4 - p.y);
+            float w = max(px.x, px.y);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.66, .62, .54), da * smoothstep(.16 + w, .16, d));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.07, .085, .11), da * smoothstep(w, 0., d));
+          } else if (vB.y > .5 && lang > 2.4) {
             float weite = vB.y > 1.5 ? 4.2 : 2.7 + zufall * .7;
             float anzahl = max(1., floor((lang - .8) / weite));
             float abstand = lang / anzahl;
@@ -258,7 +285,7 @@ async function start() {
       szene.add(grundLinien);
     }
     if (grundLinien) grundLinien.visible = $('e-kataster').checked;
-    if (!an) waehle(null);
+    if (!an && auswahl) { waehle(null); orte.zeige(null); }
     neu();
   };
   const imRing = (ring, x, y) => {
@@ -271,25 +298,24 @@ async function start() {
   };
   function waehle(g) {
     if (auswahl) { szene.remove(auswahl); auswahl.geometry.dispose(); auswahl.material.dispose(); auswahl = null; }
-    $('info').hidden = !g;
     if (g) {
       auswahl = linie(g[3], 0xffc400, .9);
       szene.add(auswahl);
-      const titel = document.createElement('strong');
-      titel.textContent = `Grundstück ${g[1]}`;
-      $('info').replaceChildren(titel, `KG ${g[0]} · ca. ${g[2].toLocaleString('de-AT')} m²`);
+      orte.zeige({ n: `Grundstück ${g[1]}`, a: `KG ${g[0]}`, i: [['Fläche', `ca. ${g[2].toLocaleString('de-AT')} m²`]], u: '' });
     }
     neu();
   }
   const strahl = new THREE.Raycaster();
   let druck = null;
-  renderer.domElement.addEventListener('pointerdown', e => { druck = e.isPrimary ? [e.clientX, e.clientY] : null; });
+  renderer.domElement.addEventListener('pointerdown', e => { flug = null; $('treffer').hidden = true; document.activeElement?.blur(); druck = e.isPrimary ? [e.clientX, e.clientY] : null; });
   renderer.domElement.addEventListener('pointerup', e => {
-    if (!druck || !grund || !$('e-kataster').checked || Math.hypot(e.clientX - druck[0], e.clientY - druck[1]) > 6) return;
+    if (!druck || Math.hypot(e.clientX - druck[0], e.clientY - druck[1]) > 6) return;
     strahl.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), kamera);
     const t = strahl.intersectObjects(gelaende.children)[0];
-    if (!t) return waehle(null);
-    const x = t.point.x, y = -t.point.z;
+    if (!t) return;
+    const x = t.point.x, y = -t.point.z, route = orte.routeBei(x, y);
+    if (route) { waehle(null); return orte.zeige(route); }
+    if (!grund || !$('e-kataster').checked) { if (orte.offen) orte.zeige(null); return; }
     waehle(grund.find(g => imRing(g[3][0], x, y) && !g[3].slice(1).some(r => imRing(r, x, y))) || null);
   });
 
@@ -326,7 +352,47 @@ async function start() {
     }
   };
 
-  let offen = true;
+  const feinDa = new Set((F?.kacheln ?? []).map(k => k.join())), feinLaedt = new Set();
+  const feinBild = () => {
+    if (!F) return;
+    const c = kamera.position, t = steuer.target, dist = c.distanceTo(t);
+    if (dist > 900) return;
+    const q = Math.min(1, 110 / Math.max(1, Math.hypot(t.x - c.x, t.z - c.z))) * .5 + (dist < 260 ? .5 : 0);
+    const fx = (c.x + (t.x - c.x) * Math.min(1, q)) / F.kachel, fy = (c.z + (t.z - c.z) * Math.min(1, q) + H) / F.kachel;
+    const s0 = Math.round(fx - FN / 2), r0 = Math.round(fy - FN / 2);
+    for (let r = r0; r < r0 + FN; r++) for (let s = s0; s < s0 + FN; s++) {
+      const id = r + ',' + s;
+      if (!feinDa.has(id) || feinLaedt.has(id)) continue;
+      const platz = (r % FN) * FN + s % FN, p = fein.uFeinPlatz.value[platz];
+      if (p.x === s && p.y === r) continue;
+      feinLaedt.add(id);
+      hole(`fein_${r}_${s}.jpg`, 'blob').then(b => createImageBitmap(b)).then(bild => {
+        const q = new THREE.Texture(bild);
+        Object.assign(q, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: false, minFilter: THREE.LinearFilter, flipY: false });
+        q.needsUpdate = true;
+        renderer.copyTextureToTexture(q, fein.uFein.value, null, new THREE.Vector2(s % FN * F.px, r % FN * F.px));
+        p.set(s, r);
+        q.dispose(); bild.close(); neu();
+      }, console.warn).finally(() => feinLaedt.delete(id));
+    }
+  };
+
+  // Sanfter Flug zu einem Ort
+  let flug = null;
+  const flieg = (x, y, dist) => {
+    const von = steuer.target.clone(), nach = new THREE.Vector3(x, hoehe(x, y), -y), a = kamera.position.clone().sub(von);
+    const r = a.clone().setY(0).normalize().multiplyScalar(dist * .8).setY(dist * .55);
+    const dauer = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1400;
+    flug = { t0: performance.now(), dauer, von, nach, a, r, hub: Math.min(500, von.distanceTo(nach) * .25) };
+    neu();
+  };
+  const orte = machOrte(await hole('orte.json.gz', 'json'), { hoehe, kamera, handy, flieg, neu, holeAdressen: () => hole('adressen.json.gz', 'json') });
+  szene.add(orte.gruppe);
+  for (const e of document.querySelectorAll('[data-orte]')) {
+    const setze = () => e.dataset.orte.split(' ').forEach(k => orte.schalte(k, e.checked));
+    e.addEventListener('change', setze); setze();
+  }
+
   function neu() { offen = true; }
   const groesse = () => {
     renderer.setSize(innerWidth, innerHeight, false);
@@ -353,12 +419,22 @@ async function start() {
     sonne.target.position.copy(t);
     sonne.position.copy(t).addScaledVector(sonne.userData.r, 2000);
     bilder();
+    feinBild();
     if (baeume.visible) baeume.userData.fokus(kamera, t);
     details.blick(kamera);
     renderer.render(szene, kamera);
+    orte.zeichne(innerWidth, innerHeight);
   };
   const schleife = () => {
     requestAnimationFrame(schleife);
+    if (flug) {
+      const q = Math.min(1, (performance.now() - flug.t0) / flug.dauer), s = q * q * (3 - 2 * q);
+      steuer.target.lerpVectors(flug.von, flug.nach, s);
+      kamera.position.lerpVectors(flug.a, flug.r, s).add(steuer.target);
+      kamera.position.y += Math.sin(q * Math.PI) * flug.hub;
+      if (q === 1) flug = null;
+      offen = true;
+    }
     steuer.update();
     if (offen) { offen = false; zeichne(); }
   };

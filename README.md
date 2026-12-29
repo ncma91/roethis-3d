@@ -34,6 +34,7 @@ Test ohne Zugriff auf die amtlichen Server: `python tests/test_ablauf.py`
 | `config.json` | Ort, Ausschnitt, Auflösung, Datenquellen |
 | `data/kataster/` | Grundstücke und Nutzungsflächen (GeoPackage) |
 | `data/hoehen/` | Gelände- und Oberflächenmodell, 1 m (GeoTIFF) |
+| `data/luftbild_fein/` | Luftbild 10 cm, Kacheln 128 × 128 m |
 | `data/osm/` | OpenStreetMap-Auszug |
 | `data/autos/` | Erkannte Fahrzeuge (Lage, Größe, Farbe) |
 | `data/luftbild/` | Luftbildkacheln, 512 × 512 m |
@@ -47,6 +48,8 @@ Koordinatensystem ist durchgehend EPSG:31254 (MGI / Austria GK West).
 - **Gelände:** Geländemodell, im Viewer auf 4 m gerastert (`gelaende_raster_m`), mit Luftbild überzogen.
 - **Gebäude:** Grundriss aus dem Kataster. Ebene Dachflächen, Firste und Stufen werden im Oberflächenmodell erkannt (`scripts/gebaeude.py`), die Dachfarbe stammt aus dem Luftbild. Dachvorsprung, Wandfarbe, Holzverschalung und Fenster sind **angedeutet** und nicht vermessen.
 - **Bäume:** Das Kronendach aus Oberflächen- minus Geländemodell wird in einzelne Bäume zerlegt (`scripts/vegetation.py`). Standort, Höhe und Kronenbreite stammen aus dem Laserscan, der Grundton aus dem Luftbild. Laub- oder Nadelbaum ist geschätzt.
+- **Boden im Siedlungsbereich:** Luftbild mit 10 cm (`scripts/luftbild_fein.py`), wird nur rund um den Blickpunkt nachgeladen. Außerhalb 25 cm.
+- **Orte, Routen, Suche:** Namen, Öffnungszeiten, Wander- und Radrouten, Fitnessparcours, Straßen und Adressen aus OpenStreetMap (`scripts/orte.py`). Angaben können veraltet sein; Korrekturen am besten direkt auf openstreetmap.org.
 - **Autos:** Auf dem Luftbild erkannt (`scripts/autos_finden.py`), also so geparkt wie beim Flug 2025. Marke und Fahrtrichtung sind nicht erkennbar, die Modelle sind neutral.
 - **Weinreben:** Zeilenrichtung, Abstand und Lage werden aus dem Streifenmuster im Luftbild gemessen.
 - **Zäune, Hecken, Mauern:** Kartierte Objekte stammen aus OpenStreetMap. Weitere stehen **angedeutet** auf echten Gartengrenzen, mit Lücken bei Einfahrten und vorhandenen Hecken. Ob dort wirklich ein Zaun steht, ist nicht bekannt.
