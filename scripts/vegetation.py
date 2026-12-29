@@ -34,6 +34,9 @@ def baeume(ndom, haus, farbe):
     gruen = 2 * farbe[..., 1] - farbe[..., 0] - farbe[..., 2]
     dicht = nd.uniform_filter((h > 1.1).astype("float32"), 3) > .6
     krone = (dicht & (h > 1.2) & ((gruen > .035) | (h > 5))) | ((h > 5) & dicht)
+    # Heller, farbloser Belag (Beton, Kies, Blech) ist keine Krone, auch wenn er erhöht liegt
+    bunt = farbe.max(2) - farbe.min(2)
+    krone &= ~(nd.uniform_filter(((farbe.mean(2) > .45) & (bunt < .09)).astype("float32"), 3) > .6)
     krone &= nd.uniform_filter(krone.astype("float32"), 3) > .4
     glatt = nd.gaussian_filter(h, .9)
 

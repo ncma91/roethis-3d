@@ -136,18 +136,18 @@ export function machDetails(D, hoehe, handy) {
 
   // --- Autos ---
   const sorten = { pkw: [], kombi: [], bus: [], lkw: [] };
-  D.autos.forEach(([x, y, l, b, w, gross, R, G, B], i) => {
+  D.autos.forEach(([x, y, l, b, w, gross, R, G, B, deck = 0], i) => {
     const z = Math.abs(Math.sin(i * 91.7) * 43758.5) % 1;
     const art = gross && l > 6.3 ? 'lkw' : l > 5.6 ? 'bus' : z < .45 ? 'pkw' : 'kombi';
     c.setRGB(R / 255, G / 255, B / 255, THREE.SRGBColorSpace).getHSL(hsl, THREE.SRGBColorSpace);
     // Luftbildfarbe ist oft Dach/Scheibe: kräftigen und in den üblichen Bereich ziehen
     const farbe = new THREE.Color().setHSL(hsl.h, hsl.s > .16 ? Math.min(.75, hsl.s * 1.6) : hsl.s * .4, THREE.MathUtils.clamp((hsl.l - .45) * 1.25 + .45, .05, .9), THREE.SRGBColorSpace);
-    sorten[art].push({ x, y, l, w: z * 7 % 1 < .5 ? w : w + Math.PI, farbe });
+    sorten[art].push({ x, y, l, deck, w: z * 7 % 1 < .5 ? w : w + Math.PI, farbe });
   });
   const vx = new THREE.Vector3(), vy = new THREE.Vector3(), vz = new THREE.Vector3();
   const setzeAuto = (norm, breite, min, max) => e => {
     const cw = Math.cos(e.w), sw = Math.sin(e.w), L = THREE.MathUtils.clamp(e.l * .93, min, max);
-    const h = (a, b) => hoehe(e.x + cw * a - sw * b, e.y + sw * a + cw * b);
+    const h = (a, b) => e.deck ? hoehe(e.x, e.y) + e.deck + .1 : hoehe(e.x + cw * a - sw * b, e.y + sw * a + cw * b);
     vx.set(cw * L, h(L / 2, 0) - h(-L / 2, 0), -sw * L).normalize();
     vz.set(sw * 2, h(0, -1) - h(0, 1), cw * 2).normalize();
     vy.crossVectors(vz, vx).normalize(); vz.crossVectors(vx, vy);
@@ -163,10 +163,10 @@ export function machDetails(D, hoehe, handy) {
   // --- Straßenmöbel ---
   const matt = new THREE.MeshLambertMaterial({ vertexColors: true });
   const nachArt = new Map();
-  for (const [art, x, y, w] of D.punkte) if (MODELLE[art]) (nachArt.get(art) ?? nachArt.set(art, []).get(art)).push({ x, y, w });
+  for (const [art, x, y, w, deck = 0] of D.punkte) if (MODELLE[art]) (nachArt.get(art) ?? nachArt.set(art, []).get(art)).push({ x, y, w, deck });
   for (const [art, liste] of nachArt) {
     const b = new Bau(); MODELLE[art](b);
-    stelle(teile.moebel, b.fertig(), matt, liste, e => m4.makeRotationY(-e.w * Math.PI / 180).setPosition(e.x, hoehe(e.x, e.y) - .03, -e.y));
+    stelle(teile.moebel, b.fertig(), matt, liste, e => m4.makeRotationY(-e.w * Math.PI / 180).setPosition(e.x, hoehe(e.x, e.y) + e.deck - .03, -e.y));
   }
   // Leitungen mit Durchhang zwischen den Masten
   const seile = [];
@@ -257,9 +257,9 @@ export function machDetails(D, hoehe, handy) {
       const [nr, dick] = ARTEN[art];
       let u = 0;
       for (let i = 0; i + 1 < pkt.length; i++) {
-        const [x1, y1] = pkt[i], [x2, y2] = pkt[i + 1], L = Math.hypot(x2 - x1, y2 - y1);
+        const [x1, y1, d1 = 0] = pkt[i], [x2, y2, d2 = 0] = pkt[i + 1], L = Math.hypot(x2 - x1, y2 - y1);
         if (L < .05) continue;
-        const nx = (y2 - y1) / L, ny = -(x2 - x1) / L, z1 = hoehe(x1, y1), z2 = hoehe(x2, y2);
+        const nx = (y2 - y1) / L, ny = -(x2 - x1) / L, z1 = hoehe(x1, y1) + d1, z2 = hoehe(x2, y2) + d2;
         const pt = (e, s, h) => [[(e ? x2 : x1) + nx * s, (e ? z2 : z1) + h, -((e ? y2 : y1) + ny * s)], [u + e * L, Math.max(h, 0), H, nr]];
         const tief = -.25;
         if (dick) {

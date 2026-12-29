@@ -7,12 +7,14 @@ from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
+import pandas as pd
 import rasterio
 import shapely
 from PIL import Image
 from rasterio.features import rasterize
 from scipy import ndimage as nd
 
+import bauwerke
 import details
 import orte
 from bildabgleich import Entzerrer, Luftbild, turmspur
@@ -85,6 +87,19 @@ def main():
     print(f"Lagekorrektur Höhenmodell: {v[1]} m Ost, {-v[0]} m Nord")
     dgm, dom = np.roll(dgm, v, (0, 1)), np.roll(dom, v, (0, 1))
 
+    # Brücken und Hallen, die im Kataster fehlen, aus Laserscan und Luftbild ergänzen
+    luft = Luftbild(p.daten, bbox, k)
+    meter = np.vstack([np.hstack([np.asarray(Image.open(p.daten / f"luftbild/{r:02d}_{s:02d}.jpg").convert("RGB").resize((k, k), Image.BOX))
+                                  for s in range(spalten)]) for r in range(zeilen)]).astype("float32") / 255
+    neigung = neigungen(dom)
+    hallen, bruecke, stoer = bauwerke.finde(cfg, p.daten, dgm, dom, neigung, maske, nfl, meter, trans)
+    del meter
+    if hallen:
+        haus = gpd.GeoDataFrame(pd.concat([haus, gpd.GeoDataFrame({"NS": 41}, index=range(len(hallen)), geometry=hallen, crs=haus.crs)],
+                                          ignore_index=True), crs=haus.crs)
+        maske |= rasterize(hallen, out_shape=dgm.shape, transform=trans).astype(bool)
+    print(f"Ergänzt: {len(hallen)} Gebäude ohne Katastereintrag, {bruecke.sum()} m² Brücken")
+
     # Gelände
     e = np.arange(bbox[0], bbox[2] + 1, schritt)
     n = np.arange(bbox[3], bbox[1] - 1, -schritt)
@@ -95,7 +110,7 @@ def main():
     schreibe(p.ziel / "gelaende.bin", q(gitter).tobytes())
 
     # Gebäude, Dachdreiecke nach Luftbildkachel sortiert
-    ost, nord, rest = neigungen(dom)
+    ost, nord, rest = neigung
     formen = haus.geometry.reset_index(drop=True)
     suche = shapely.STRtree(formen.values)
     boden = lambda x, y: werte(dgm, bbox, x, y)
@@ -112,7 +127,6 @@ def main():
 
     kirche = {int(i) for q in orte.kirchen(cfg, p.daten) for i in suche.query(q.buffer(2), predicate="intersects")}
     kirche |= {int(j) for i in kirche for j in suche.query(formen[i].buffer(.4), predicate="intersects")}  # angebauter Turm
-    luft = Luftbild(p.daten, bbox, k)
     haeuser, kippen = baue_haeuser(formen, suche, dom, (ost, nord, rest), boden, bbox, luft, cfg.get("tuerme", []))
     eimer, waende, gebaut, abweichung = {}, [], 0, []
     for nr, h in haeuser.items():
@@ -128,6 +142,15 @@ def main():
         kr = np.clip(((bbox[3] - m[:, 1]) // k).astype(int), 0, zeilen - 1)
         for schl in set(zip(kr.tolist(), ks.tolist())):
             eimer.setdefault(schl, []).append(tri[(kr == schl[0]) & (ks == schl[1])])
+    # Brückendecks: Oberseite wie Dächer mit Luftbild, Ränder als Betonkante
+    dtri, drand = bauwerke.decks(bruecke, dom, trans, kacheln)
+    if len(dtri):
+        m = dtri.mean(1)
+        ks = np.clip(((m[:, 0] - bbox[0]) // k).astype(int), 0, spalten - 1)
+        kr = np.clip(((bbox[3] - m[:, 1]) // k).astype(int), 0, zeilen - 1)
+        for schl in set(zip(kr.tolist(), ks.tolist())):
+            eimer.setdefault(schl, []).append(dtri[(kr == schl[0]) & (ks == schl[1])])
+        waende.append(np.column_stack([drand, np.zeros(len(drand)), np.zeros(len(drand))]))
     blob, verz = bytearray(), {}
     for (r, s), liste in eimer.items():
         t = np.concatenate(liste).reshape(-1, 3) - [bbox[0], bbox[1], zmin]
@@ -178,7 +201,7 @@ def main():
     for r in range(zeilen):
         for s in range(spalten):
             voll[r*px:(r+1)*px, s*px:(s+1)*px] = np.asarray(Image.open(p.daten / f"luftbild/{r:02d}_{s:02d}.jpg").convert("RGB"))
-    dinge, ohne_baeume = details.baue(cfg, p.daten, bbox, gst, nfl, haus, dom - dgm, voll, k / px)
+    dinge, ohne_baeume = details.baue(cfg, p.daten, bbox, gst, nfl, haus, dom - dgm, voll, k / px, bruecke)
     del voll
     ortsdaten, adressen = orte.baue(cfg, p.daten, bbox)
     schreibe(p.ziel / "orte.json", json.dumps(ortsdaten, separators=(",", ":"), ensure_ascii=False).encode())
@@ -186,7 +209,7 @@ def main():
     schreibe(p.ziel / "details.json", json.dumps(dinge, separators=(",", ":")).encode())
 
     # Bäume, 12 Byte je Baum: x y z Höhe (uint16), Radius+Art R G B (uint8)
-    r, s, hoehe, radius, farbe, art = baeume(dom - dgm, maske, uebersicht / np.float32(255))
+    r, s, hoehe, radius, farbe, art = baeume(dom - dgm, maske | stoer | nd.binary_dilation(bruecke, iterations=2), uebersicht / np.float32(255))
     if ohne_baeume is not None:  # Hecken und Reben haben eigene Modelle
         shapely.prepare(ohne_baeume)
         weg = (hoehe < 3.5) & shapely.contains_xy(ohne_baeume, bbox[0] + s + .5, bbox[3] - r - .5)

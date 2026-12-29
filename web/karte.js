@@ -179,6 +179,7 @@ async function start() {
       const kirche = flaeche > 9e5, klein = flaeche < 45, halle = flaeche > 700;
       const z = zufall(id, 1);
       if (art === 1) c.setHex(0x5b4a3c);
+      else if (art === 3) c.setHex(0xa3a199);
       else if (klein ? z < .5 : z < .08 && flaeche < 350) c.setHex(holztoene[zufall(id, 2) * 4 | 0]);
       else if (kirche) c.setHex(0xf0ece0);
       else c.setHex(putz[zufall(id, 2) * 8 | 0]);

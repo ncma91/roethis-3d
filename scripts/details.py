@@ -68,7 +68,7 @@ def reihen(poly, bild, bbox, g):
     return aus
 
 
-def baue(cfg, daten, bbox, gst, nfl, haus, ndom, bild, g):
+def baue(cfg, daten, bbox, gst, nfl, haus, ndom, bild, g, bruecke):
     """Liefert das Detail-Verzeichnis und eine Fläche, in der erkannte Kleinbäume entfallen."""
     osm = daten / "osm/osm.json"
     elemente = json.loads(osm.read_text("utf-8"))["elemente"] if osm.exists() else []
@@ -249,6 +249,21 @@ def baue(cfg, daten, bbox, gst, nfl, haus, ndom, bild, g):
         for x, y, l, b, a, lkw, *farbe, c in json.loads(datei.read_text("utf-8"))["autos"]:
             if rahmen.contains(Point(x, y)) and not im_haus(Point(x, y)):
                 autos.append([round(x - bbox[0], 2), round(y - bbox[1], 2), l, b, a, lkw, *farbe])
+    # Was auf einer Brücke steht oder fährt, bekommt deren Höhe über dem Gelände mit
+    zl, sp = ndom.shape
+    def deck(x, y):
+        i, j = min(zl - 1, max(0, int(zl - y))), min(sp - 1, max(0, int(x)))
+        return round(float(ndom[i, j]), 2) if bruecke[i, j] else 0
+    for a in autos:
+        d = deck(a[0], a[1])
+        if d:
+            a.append(d)
+    for z in zaeune:
+        for q in z[3]:
+            d = deck(*q)
+            if d:
+                q.append(d)
+    fertig = [f + [deck(f[1], f[2])] if deck(f[1], f[2]) else f for f in fertig]
     echt = sum(z[2] for z in zaeune)
     print(f"Details: {len(autos)} Autos, {echt} kartierte und {len(zaeune) - echt} angenommene Zaunstücke "
           f"(davon {zeilen} Rebzeilen auf {len(wein)} Flächen), {len(fertig)} Objekte, {len(pools)} Pools, {len(leitungen)} Leitungen")
