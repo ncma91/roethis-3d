@@ -6,6 +6,7 @@
   "kachel_m": 512,
   "gelaende_raster_m": 4,
   "luftbild_aufloesung_m": 0.25,
+  "luftbild_fein": {"aufloesung_m": 0.1, "kachel_m": 128, "umkreis_haeuser_m": 35},
   "quellen": {
     "kataster_zip": "https://data.bev.gv.at/download/Kataster/shp/20261001/KAT_DKM_Vorarlberg_SHP_20261001.zip",
     "dgm": "https://data.bev.gv.at/download/ALS/DTM/20240915/ALS_DTM_CRS3035RES50000mN{n}E{e}.tif",
