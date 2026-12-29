@@ -15,7 +15,9 @@ from scipy import ndimage as nd
 
 import details
 import orte
-from gebaeude import hausmodell, neigungen, teile
+from bildabgleich import Entzerrer, Luftbild, turmspur
+from gebaeude import netz, neigungen, teile
+from haeuser import baue_haeuser
 from vegetation import baeume
 
 GEBAEUDE = 41  # Nutzungscode "Gebäude" laut BEV-Schnittstellenbeschreibung
@@ -110,27 +112,17 @@ def main():
 
     kirche = {int(i) for q in orte.kirchen(cfg, p.daten) for i in suche.query(q.buffer(2), predicate="intersects")}
     kirche |= {int(j) for i in kirche for j in suche.query(formen[i].buffer(.4), predicate="intersects")}  # angebauter Turm
+    luft = Luftbild(p.daten, bbox, k)
+    haeuser, kippen = baue_haeuser(formen, suche, dom, (ost, nord, rest), boden, bbox, luft, cfg.get("tuerme", []))
     eimer, waende, gebaut, abweichung = {}, [], 0, []
-    for nr, poly in enumerate(formen):
-        w, u, o, n = poly.bounds
-        gx, gy = np.meshgrid(np.arange(np.floor(w) + .5, o), np.arange(np.floor(u) + .5, n))
-        gx, gy = gx.ravel(), gy.ravel()
-        kern = shapely.contains_xy(poly.buffer(-.7), gx, gy)
-        gx, gy = gx[kern], gy[kern]
-        z_, s_ = (bbox[3] - gy - .5).astype(int), (gx - bbox[0] - .5).astype(int)
-        nah = [i for i in suche.query(poly.buffer(1.5)) if i != nr]
-        try:
-            modell = hausmodell(poly, np.column_stack([gx, gy]), dom[z_, s_].astype(float), ost[z_, s_], nord[z_, s_],
-                                rest[z_, s_], boden, shapely.unary_union(formen.values[nah]) if nah else None, kacheln)
-        except (shapely.errors.GEOSException, np.linalg.LinAlgError) as fehler:
-            print(f"  Gebäude {nr} übersprungen: {fehler}")
-            continue
+    for nr, h in haeuser.items():
+        modell = netz(h, kacheln)
         if modell is None:
             continue
         gebaut += 1
-        tri, wand, fehler, _ = modell
+        tri, wand, fehler = modell
         abweichung.append(fehler)
-        waende.append(np.column_stack([wand, np.full(len(wand), gebaut), np.full(len(wand), 1e6 if nr in kirche else poly.area)]))
+        waende.append(np.column_stack([wand, np.full(len(wand), gebaut), np.full(len(wand), 1e6 if nr in kirche else formen[nr].area)]))
         m = tri.mean(1)
         ks = np.clip(((m[:, 0] - bbox[0]) // k).astype(int), 0, spalten - 1)
         kr = np.clip(((bbox[3] - m[:, 1]) // k).astype(int), 0, zeilen - 1)
@@ -148,15 +140,37 @@ def main():
     if abweichung:
         print(f"Dächer: mittlere Abweichung zum Laserscan {np.median(abweichung)*100:.0f} cm")
 
-    # Luftbild: volle Auflösung (nah) und kleine Vorschau (fern)
+    # Luftbild entzerren (Dächer an ihre wahre Lage) und ablegen: nah, fern (Vorschau), fein (10 cm im Ort)
+    tuerme = cfg.get("tuerme", [])
+    if haeuser:
+        nr = list(haeuser)
+        mitten = np.array([[formen[i].centroid.x, formen[i].centroid.y] for i in nr])
+        for t in tuerme:
+            t["bildspur"] = turmspur(t, kippen[nr[np.hypot(*(mitten - [t["ost"], t["nord"]]).T).argmin()]])
+    entzerre = Entzerrer(haeuser, kippen, tuerme if haeuser else [], boden)
+
+    def kachelbild(r, s, seite, px, fein, rand=8):
+        g = seite / px
+        w, n = bbox[0] + s * seite, bbox[3] - r * seite
+        q = int(round(rand / g))
+        bild, qw, qn, _ = luft.ausschnitt(w - q * g + g / 4, n - seite - q * g + g / 4, w + seite + q * g - g / 4, n + q * g - g / 4, fein)
+        bild = entzerre(bild, qw, qn, g)[q:q + px, q:q + px]
+        return Image.fromarray(bild[..., ::-1])
+
     klein, uebersicht = 512, np.zeros((zeilen * k, spalten * k, 3), "uint8")
     for r in range(zeilen):
         for s in range(spalten):
-            quelle = p.daten / f"luftbild/{r:02d}_{s:02d}.jpg"
-            shutil.copy(quelle, p.ziel / f"nah_{r}_{s}.jpg")
-            bild = Image.open(quelle).convert("RGB")
+            bild = kachelbild(r, s, k, luft.grob[1], False)
+            bild.save(p.ziel / f"nah_{r}_{s}.jpg", quality=85)
             bild.resize((klein, klein), Image.LANCZOS).save(p.ziel / f"fern_{r}_{s}.jpg", quality=80)
             uebersicht[r*k:(r+1)*k, s*k:(s+1)*k] = np.asarray(bild.resize((k, k), Image.BOX))
+    fein = None
+    if luft.fein:
+        fein = {"kachel": luft.fein[0], "px": luft.fein[1], "kacheln": sorted(luft.da)}
+        for r, s in fein["kacheln"]:
+            kachelbild(r, s, *luft.fein, True).save(p.ziel / f"fein_{r}_{s}.jpg", quality=84)
+    turmliste = [{**{a: b for a, b in t.items() if a != "bildspur"}, "x": t["ost"] - bbox[0], "y": t["nord"] - bbox[1],
+                  "z": float(boden(np.array([t["ost"]]), np.array([t["nord"]]))[0]) - zmin} for t in tuerme]
 
     # Kleinteile; dafür das Luftbild in voller Auflösung
     px = Image.open(p.daten / "luftbild/00_00.jpg").width
@@ -169,11 +183,6 @@ def main():
     ortsdaten, adressen = orte.baue(cfg, p.daten, bbox)
     schreibe(p.ziel / "orte.json", json.dumps(ortsdaten, separators=(",", ":"), ensure_ascii=False).encode())
     schreibe(p.ziel / "adressen.json", json.dumps(adressen, separators=(",", ":"), ensure_ascii=False).encode())
-    feines = p.daten / "luftbild_fein/stand.json"
-    fein = json.loads(feines.read_text()) if feines.exists() else None
-    if fein:
-        for r, s in fein["kacheln"]:
-            shutil.copy(p.daten / f"luftbild_fein/{r:02d}_{s:02d}.jpg", p.ziel / f"fein_{r}_{s}.jpg")
     schreibe(p.ziel / "details.json", json.dumps(dinge, separators=(",", ":")).encode())
 
     # Bäume, 12 Byte je Baum: x y z Höhe (uint16), Radius+Art R G B (uint8)
@@ -208,7 +217,7 @@ def main():
         mitte = shapely.Point(np.median(wohn.centroid.x), np.median(wohn.centroid.y))
     (p.ziel / "karte.json").write_text(json.dumps({
         "ort": cfg["ort"], "kg": cfg["kg_nummer"], "bbox": bbox, "kachel": k, "spalten": spalten, "zeilen": zeilen,
-        "schritt": schritt, "fein": fein, "zmin": zmin, "zskala": zskala, "daecher": verz,
+        "schritt": schritt, "fein": fein, "tuerme": turmliste, "zmin": zmin, "zskala": zskala, "daecher": verz,
         "mitte": [mitte.x - bbox[0], mitte.y - bbox[1]], "namensnennung": cfg["namensnennung"]},
         ensure_ascii=False), "utf-8")
     mb = sum(f.stat().st_size for f in p.ziel.iterdir()) / 1e6

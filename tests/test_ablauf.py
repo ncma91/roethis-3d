@@ -125,7 +125,7 @@ def main():
         erzeuge(t / "srv")
         url = server(t / "srv")
         cfg = json.loads((WURZEL / "config.json").read_text("utf-8"))
-        cfg.update(ort="TESTGELÄNDE", namensnennung="Erfundene Testdaten", luftbild_aufloesung_m=1,
+        cfg.update(ort="TESTGELÄNDE", tuerme=[], namensnennung="Erfundene Testdaten", luftbild_aufloesung_m=1,
                    quellen={"kataster_zip": url + "/kat.zip", "dgm": url + "/dgm_{n}_{e}.tif",
                             "dom": url + "/dom_{n}_{e}.tif", "luftbild_wms": url + "/wms?x=1", "luftbild_layer": "test"})
         (t / "config.json").write_text(json.dumps(cfg), "utf-8")

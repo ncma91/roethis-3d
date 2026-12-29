@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 // --- Baukasten: Teile zu einer Geometrie mit Eckfarben verschmelzen. Farbe null = Instanzfarbe (z. B. Autolack) ---
-class Bau {
+export class Bau {
   constructor() { this.p = []; this.n = []; this.c = []; this.l = []; }
   nimm(g, farbe, m) {
     if (m) g.applyMatrix4(m);

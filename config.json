@@ -7,6 +7,12 @@
   "gelaende_raster_m": 4,
   "luftbild_aufloesung_m": 0.25,
   "luftbild_fein": {"aufloesung_m": 0.1, "kachel_m": 128, "umkreis_haeuser_m": 35},
+  "tuerme": [
+    {"name": "St. Martin, Röthis", "ost": -51054.2, "nord": 239575.7, "breite": 5.2, "winkel": -25, "traufe": 20.5, "giebel": 25.5, "spitze": 45, "helm": "giebelspitzhelm", "uhr": true},
+    {"name": "Herz Jesu, Weiler", "ost": -51415.6, "nord": 240700.8, "breite": 5.6, "winkel": -8, "traufe": 25, "giebel": 30, "spitze": 47, "helm": "giebelspitzhelm", "uhr": true},
+    {"name": "St. Josef, Dafins", "ost": -49012.1, "nord": 239653.6, "breite": 4.2, "winkel": -20, "traufe": 17.5, "giebel": 21, "spitze": 30, "helm": "giebelspitzhelm", "uhr": false},
+    {"name": "St. Viktor, Viktorsberg", "ost": -49588.9, "nord": 240645.7, "breite": 5, "winkel": -8, "traufe": 14, "giebel": 14, "spitze": 23, "helm": "zwiebel", "uhr": false}
+  ],
   "quellen": {
     "kataster_zip": "https://data.bev.gv.at/download/Kataster/shp/20261001/KAT_DKM_Vorarlberg_SHP_20261001.zip",
     "dgm": "https://data.bev.gv.at/download/ALS/DTM/20240915/ALS_DTM_CRS3035RES50000mN{n}E{e}.tif",

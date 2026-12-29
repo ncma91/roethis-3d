@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MapControls } from './lib/MapControls.js';
 import { machBaeume } from './baeume.js?v=lokal';
 import { machDetails } from './details.js?v=lokal';
+import { machTuerme } from './tuerme.js?v=lokal';
 import { machOrte } from './orte.js?v=lokal';
 
 // Versionskennung aus index.html: verhindert, dass alte und neue Dateien aus dem Cache gemischt werden.
@@ -258,6 +259,7 @@ async function start() {
     daecher.add(m);
   }
 
+  daecher.add(machTuerme(K.tuerme ?? []));
   const baeume = machBaeume(baum, K, B, H, handy);
   szene.add(baeume);
   const details = machDetails(await hole('details.json.gz', 'json'), hoehe, handy);

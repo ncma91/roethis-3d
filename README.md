@@ -46,7 +46,9 @@ Koordinatensystem ist durchgehend EPSG:31254 (MGI / Austria GK West).
 ## Wie die Karte entsteht
 
 - **Gelände:** Geländemodell, im Viewer auf 4 m gerastert (`gelaende_raster_m`), mit Luftbild überzogen.
-- **Gebäude:** Grundriss aus dem Kataster. Ebene Dachflächen, Firste und Stufen werden im Oberflächenmodell erkannt (`scripts/gebaeude.py`), die Dachfarbe stammt aus dem Luftbild. Dachvorsprung, Wandfarbe, Holzverschalung und Fenster sind **angedeutet** und nicht vermessen.
+- **Gebäude:** Der Laserscan liefert die Dachform (`scripts/gebaeude.py`), das Luftbild verfeinert sie (`scripts/bildabgleich.py`): Traufkanten und Höhensprünge werden auf die im Bild sichtbaren Kanten geschoben. Wandfarbe, Holzverschalung und Fenster sind **angedeutet** und nicht vermessen.
+- **Entzerrtes Luftbild:** Ein normales Orthofoto ist nur am Boden lagetreu, hohe Dinge sind seitlich versetzt (hier bis etwa 1,5 m bei 10 m Höhe). Der Versatz wird je Haus aus den Dachkanten gemessen und herausgerechnet. Der frei werdende Bodenstreifen wird aus der Umgebung aufgefüllt.
+- **Kirchtürme:** Eigene Modelle, Maße in `config.json` unter `tuerme`. Röthis und Weiler sind nach Fotos der Kirchen nachempfunden, Helmhöhen geschätzt. Dafins und Viktorsberg sind nur aus dem Luftbild abgeleitet.
 - **Bäume:** Das Kronendach aus Oberflächen- minus Geländemodell wird in einzelne Bäume zerlegt (`scripts/vegetation.py`). Standort, Höhe und Kronenbreite stammen aus dem Laserscan, der Grundton aus dem Luftbild. Laub- oder Nadelbaum ist geschätzt.
 - **Boden im Siedlungsbereich:** Luftbild mit 10 cm (`scripts/luftbild_fein.py`), wird nur rund um den Blickpunkt nachgeladen. Außerhalb 25 cm.
 - **Orte, Routen, Suche:** Namen, Öffnungszeiten, Wander- und Radrouten, Fitnessparcours, Straßen und Adressen aus OpenStreetMap (`scripts/orte.py`). Angaben können veraltet sein; Korrekturen am besten direkt auf openstreetmap.org.

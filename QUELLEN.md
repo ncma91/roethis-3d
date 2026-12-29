@@ -14,6 +14,7 @@ Der Stichtag der Höhenmodelle ist das Erstellungsdatum, nicht das Flugdatum.
 ## Ergänzende Quellen
 
 - **OpenStreetMap** (`data/osm/`): © OpenStreetMap-Mitwirkende, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Abgerufen über die Overpass-API.
+- **Kirchtürme:** Form nachempfunden nach Fotos auf Wikimedia Commons, u. a. [Pfarrkirche hl. Martin, Röthis](https://commons.wikimedia.org/wiki/File:Bruchatgasse_2_R%C3%B6this,_Pfarrkirche_hl_Martin_11.JPG) von Friedrich Böhringer. Die Fotos selbst werden nicht verwendet.
 - **Autoerkennung:** YOLO11m-OBB von [Ultralytics](https://docs.ultralytics.com/tasks/obb) (AGPL-3.0). Der Trainingsdatensatz DOTA ist nur für akademische Zwecke freigegeben; Ultralytics bezieht das auf den Datensatz und nicht auf die Modelle. Das Modell liegt nicht im Repo, gespeichert sind nur die Ergebnisse. Vor einer kommerziellen Nutzung die Lizenz klären oder die Autos weglassen.
 
 ## Mögliche Verbesserungen
