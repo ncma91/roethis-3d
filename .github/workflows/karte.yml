@@ -36,6 +36,16 @@ jobs:
           git add data
           git diff --cached --quiet || git commit -m "Geodaten aktualisiert"
           git push
+      - name: OpenStreetMap holen und im Repo speichern
+        if: ${{ inputs.daten_neu || hashFiles('data/osm/osm.json') == '' }}
+        continue-on-error: true
+        run: |
+          python scripts/osm_holen.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/osm
+          git diff --cached --quiet || git commit -m "OpenStreetMap-Daten aktualisiert"
+          git push
       - run: python scripts/karte_bauen.py
       - name: Versionskennung setzen
         run: sed -i "s/v=lokal/v=${GITHUB_SHA::8}/g" web/index.html web/karte.js
