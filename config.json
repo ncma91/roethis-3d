@@ -13,5 +13,5 @@
     "luftbild_wms": "https://vogis.cnv.at/mapserver/mapserv?map=i_luftbilder_r_wms.map",
     "luftbild_layer": "ef2025_10cm"
   },
-  "namensnennung": "Kataster, Höhen: © BEV (Stichtag 01.10.2026 / 15.09.2024) · Luftbild 2025: © Land Vorarlberg · CC BY 4.0, Daten bearbeitet"
+  "namensnennung": "Kataster, Höhen: © BEV (Stichtag 01.10.2026 / 15.09.2024) · Luftbild 2025: © Land Vorarlberg · CC BY 4.0, Daten bearbeitet · Zäune, Straßenmöbel: © OpenStreetMap-Mitwirkende (ODbL)"
 }

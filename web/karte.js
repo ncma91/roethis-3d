@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MapControls } from './lib/MapControls.js';
 import { machBaeume } from './baeume.js?v=lokal';
+import { machDetails } from './details.js?v=lokal';
 
 // Versionskennung aus index.html: verhindert, dass alte und neue Dateien aus dem Cache gemischt werden.
 const version = new URL(import.meta.url).search;
@@ -232,6 +233,8 @@ async function start() {
 
   const baeume = machBaeume(baum, K, B, H, handy);
   szene.add(baeume);
+  const details = machDetails(await hole('details.json.gz', 'json'), hoehe, handy);
+  szene.add(details.autos, details.zaeune, details.moebel);
 
   // --- Grundstücke (erst bei Bedarf geladen) ---
   let grund = null, grundLinien = null, auswahl = null;
@@ -337,6 +340,7 @@ async function start() {
   $('e-haus').addEventListener('change', e => { daecher.visible = e.target.checked; neu(); });
   $('e-fenster').addEventListener('change', e => { fenster.uFenster.value = +e.target.checked; neu(); });
   $('e-baum').addEventListener('change', e => { baeume.visible = e.target.checked; neu(); });
+  for (const e of ['autos', 'zaeune', 'moebel']) $('e-' + e).addEventListener('change', a => { details[e].visible = a.target.checked; neu(); });
   $('e-kataster').addEventListener('change', e => zeigeGrund(e.target.checked).catch(console.error));
 
   const zeichne = () => {
@@ -350,6 +354,7 @@ async function start() {
     sonne.position.copy(t).addScaledVector(sonne.userData.r, 2000);
     bilder();
     if (baeume.visible) baeume.userData.fokus(kamera, t);
+    details.blick(kamera);
     renderer.render(szene, kamera);
   };
   const schleife = () => {

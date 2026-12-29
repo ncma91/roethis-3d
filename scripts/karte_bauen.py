@@ -13,6 +13,7 @@ from PIL import Image
 from rasterio.features import rasterize
 from scipy import ndimage as nd
 
+import details
 from gebaeude import hausmodell, neigungen, teile
 from vegetation import baeume
 
@@ -154,8 +155,22 @@ def main():
             bild.resize((klein, klein), Image.LANCZOS).save(p.ziel / f"fern_{r}_{s}.jpg", quality=80)
             uebersicht[r*k:(r+1)*k, s*k:(s+1)*k] = np.asarray(bild.resize((k, k), Image.BOX))
 
+    # Kleinteile; dafür das Luftbild in voller Auflösung
+    px = Image.open(p.daten / "luftbild/00_00.jpg").width
+    voll = np.zeros((zeilen * px, spalten * px, 3), "uint8")
+    for r in range(zeilen):
+        for s in range(spalten):
+            voll[r*px:(r+1)*px, s*px:(s+1)*px] = np.asarray(Image.open(p.daten / f"luftbild/{r:02d}_{s:02d}.jpg").convert("RGB"))
+    dinge, ohne_baeume = details.baue(cfg, p.daten, bbox, gst, nfl, haus, dom - dgm, voll, k / px)
+    del voll
+    schreibe(p.ziel / "details.json", json.dumps(dinge, separators=(",", ":")).encode())
+
     # Bäume, 12 Byte je Baum: x y z Höhe (uint16), Radius+Art R G B (uint8)
     r, s, hoehe, radius, farbe, art = baeume(dom - dgm, maske, uebersicht / np.float32(255))
+    if ohne_baeume is not None:  # Hecken und Reben haben eigene Modelle
+        shapely.prepare(ohne_baeume)
+        weg = (hoehe < 3.5) & shapely.contains_xy(ohne_baeume, bbox[0] + s + .5, bbox[3] - r - .5)
+        r, s, hoehe, radius, farbe, art = (v[~weg] for v in (r, s, hoehe, radius, farbe, art))
     b = np.zeros(len(r), dtype=[("p", "<u2", 4), ("c", "u1", 4)])
     b["p"][:, 0] = (s + .5) * 65535 / (bbox[2] - bbox[0])
     b["p"][:, 1] = (dgm.shape[0] - r - .5) * 65535 / (bbox[3] - bbox[1])

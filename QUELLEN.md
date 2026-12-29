@@ -1,6 +1,6 @@
 # Datenquellen
 
-Alle verwendeten Geodaten stehen unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.de). Die Namensnennung muss auf der Karte sichtbar bleiben.
+Die amtlichen Geodaten stehen unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.de). Die Namensnennung muss auf der Karte sichtbar bleiben.
 
 | Daten | Herausgeber | Stand | Metadaten |
 |---|---|---|---|
@@ -10,6 +10,11 @@ Alle verwendeten Geodaten stehen unter [CC BY 4.0](https://creativecommons.org/l
 | Luftbild Sommerflug 2025, 10 cm (WMS-Layer `ef2025_10cm`) | Land Vorarlberg | 2025 | [Datensatz](https://data.europa.eu/data/datasets/e774c9a4-3a9b-4114-b33c-6afe3f4f4b34) |
 
 Der Stichtag der Höhenmodelle ist das Erstellungsdatum, nicht das Flugdatum.
+
+## Ergänzende Quellen
+
+- **OpenStreetMap** (`data/osm/`): © OpenStreetMap-Mitwirkende, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Abgerufen über die Overpass-API.
+- **Autoerkennung:** YOLO11m-OBB von [Ultralytics](https://docs.ultralytics.com/tasks/obb) (AGPL-3.0). Der Trainingsdatensatz DOTA ist nur für akademische Zwecke freigegeben; Ultralytics bezieht das auf den Datensatz und nicht auf die Modelle. Das Modell liegt nicht im Repo, gespeichert sind nur die Ergebnisse. Vor einer kommerziellen Nutzung die Lizenz klären oder die Autos weglassen.
 
 ## Mögliche Verbesserungen
 
