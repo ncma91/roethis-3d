@@ -196,7 +196,7 @@ export function machDetails(D, hoehe, handy) {
   }
 
   // --- Zäune, Mauern, Hecken, Reben als Bänder entlang des Geländes ---
-  const ARTEN = { draht: [0, 0], holz: [1, 0], planke: [2, 0], mauer: [3, .12], hecke: [4, .42], rebe: [5, .3] };
+  const ARTEN = { draht: [0, 0], holz: [1, 0], planke: [2, 0], mauer: [3, .12], hecke: [4, .42], rebe: [5, .17] };
   const eimer = new Map();
   for (const z of D.zaeune) {
     const s = `${z[3][0][0] / 400 | 0}_${z[3][0][1] / 400 | 0}`;
@@ -238,11 +238,12 @@ export function machDetails(D, hoehe, handy) {
         } else {
           float n = rz(vOrt * 5.) * .55 + rz(vOrt * 13.) * .45;
           bool rebe = a > 4.5;
-          float pfahl = rebe ? strich(u, 5., .07) : 0.;
-          if (rebe && pfahl < .5 && (h < .5 || n < .40 - .1 * smoothstep(.5, 1.2, h))) discard;
+          float pfahl = rebe ? max(strich(u, 5., .08), strich(u, 1.15, .045) * step(h, .8)) : 0.;
+          if (rebe) n = rz(vOrt * 7.) * .6 + rz(vOrt * 19.) * .4;
+          if (rebe && pfahl < .5 && (h < .55 || n < mix(.62, .40, smoothstep(.55, .95, h)) + .22 * smoothstep(H - .45, H, h))) discard;
           if (!rebe && h > H - .12 && n < .42) discard;
-          farbe = (rebe ? vec3(.12, .19, .05) : vec3(.065, .125, .04)) * (.45 + 1.25 * n) * (.65 + .45 * h / H);
-          if (pfahl > .5 && n < .5) farbe = vec3(.25, .21, .17);
+          farbe = (rebe ? vec3(.10, .155, .045) : vec3(.065, .125, .04)) * (.45 + 1.25 * n) * (.65 + .45 * h / H);
+          if (pfahl > .5 && (n < .5 || h < .8)) farbe = vec3(.25, .21, .17);
         }
         ${tiefe ? '' : 'diffuseColor.rgb = farbe;'}
       }${tiefe ? '\n#include <alphatest_fragment>' : ''}`);
