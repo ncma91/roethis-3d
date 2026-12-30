@@ -4,6 +4,7 @@ import { machBaeume } from './baeume.js?v=lokal';
 import { machDetails } from './details.js?v=lokal';
 import { machTuerme } from './tuerme.js?v=lokal';
 import { machOrte } from './orte.js?v=lokal';
+import { machHimmel, machGras, rauschbild } from './nah.js?v=lokal';
 
 // Versionskennung aus index.html: verhindert, dass alte und neue Dateien aus dem Cache gemischt werden.
 const version = new URL(import.meta.url).search;
@@ -27,7 +28,7 @@ start().catch(fehler => {
 });
 
 async function start() {
-  let offen = true;
+  let offen = true, himmelStellen = null;
   const K = await hole('karte.json', 'json');
   const [gel, dach, wand, baum] = await Promise.all(
     ['gelaende.bin.gz', 'daecher.bin.gz', 'waende.bin.gz', 'baeume.bin.gz'].map(n => hole(n, 'arrayBuffer')));
@@ -36,7 +37,8 @@ async function start() {
 
   const B = K.bbox[2] - K.bbox[0], H = K.bbox[3] - K.bbox[1];
   const nx = B / K.schritt + 1, ny = H / K.schritt + 1;
-  const roh = new Uint16Array(gel);
+  const roh = new Uint16Array(gel); // je Zeile als Differenzen gespeichert
+  for (let j = 0, k = 0; j < ny; j++) { let z = 0; for (let i = 0; i < nx; i++, k++) roh[k] = z = (z + roh[k]) & 65535; }
   const hoeheIJ = (i, j) => roh[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))] * K.zskala;
   // Kartenkoordinaten: x = Ost, y = Nord ab Südwestecke. Szene: X = Ost, Y = Höhe, Z = -Nord.
   const hoehe = (x, y) => {
@@ -51,8 +53,9 @@ async function start() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const szene = new THREE.Scene();
   szene.background = new THREE.Color(0xbcd0e0);
+  szene.add(machHimmel(stelle => { himmelStellen = stelle; }));
   szene.fog = new THREE.Fog(0xbcd0e0, 2500, 9000);
-  const kamera = new THREE.PerspectiveCamera(50, 1, 2, 14000);
+  const kamera = new THREE.PerspectiveCamera(50, 1, 2, 16000);
   const himmel = new THREE.HemisphereLight(0xdfeaf5, 0x8a8b70, 1.7);
   const sonne = new THREE.DirectionalLight(0xfff2dc, 2.4);
   sonne.castShadow = true;
@@ -76,14 +79,15 @@ async function start() {
     renderer.initTexture(t);
     fein.uFein.value = t;
   }
+  const rau = rauschbild(renderer);
   const machMaterial = karte => {
     const m = new THREE.MeshLambertMaterial({ map: karte, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide });
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, stil, F ? fein : {});
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH; varying vec2 vSued;')
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvH = position.y; vSued = vec2(position.x, position.z + ${H.toFixed(1)});`);
+      Object.assign(s.uniforms, stil, F ? fein : {}, { uRau: { value: rau } });
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vH; varying vec2 vSued; attribute vec3 ziegel; varying vec3 vZiegel;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvH = position.y; vSued = vec2(position.x, position.z + ${H.toFixed(1)}); vZiegel = ziegel;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying float vH; varying vec2 vSued; ${F ? `uniform sampler2D uFein; uniform vec2 uFeinPlatz[16];` : ''}
+        varying float vH; varying vec2 vSued; varying vec3 vZiegel; uniform sampler2D uRau; ${F ? `uniform sampler2D uFein; uniform vec2 uFeinPlatz[16];` : ''}
         uniform float uModus, uLinien, uMin, uMax;
         vec3 rampe(float t) {
           vec3 a = vec3(.16,.40,.22), b = vec3(.62,.70,.34), c = vec3(.80,.62,.34), d = vec3(.93,.91,.86);
@@ -94,6 +98,25 @@ async function start() {
           ivec2 pl = ivec2(mod(id, ${FN}.));
           if (distance(uFeinPlatz[pl.y * ${FN} + pl.x], id) < .1) diffuseColor.rgb = textureGrad(uFein, t / ${FN}., dx, dy).rgb;
         }` : ''}
+        { // Feinstruktur aus der Nähe: Halme, Belagskorn, Dachziegel. Die Farbe bleibt die des Luftbilds.
+          float weg = length(vViewPosition), nah = 1. - smoothstep(60., 260., weg);
+          if (nah > 0. && uModus < .5) {
+            vec3 f = diffuseColor.rgb;
+            vec4 r1 = texture2D(uRau, vSued / 1.7), r2 = texture2D(uRau, vSued.yx / 9.3);
+            float gruen = smoothstep(.0, .035, f.g * 2. - f.r - f.b) * step(vZiegel.z, .5);
+            vec4 r3 = texture2D(uRau, vSued.yx / .83 + .37);
+            float korn = mix((r1.r - .5) * .40 + (r2.r - .5) * .22, (r1.g - .5) * .9 + (r3.g - .5) * 1.1 * (1. - smoothstep(15., 60., weg)) + (r2.b - .5) * .6, gruen);
+            if (vZiegel.z > .5 && vZiegel.z < 1.5) {
+              vec2 z = vZiegel.xy / vec2(.24, .34), b = fwidth(z);
+              float reihe = floor(z.y), scharf = 1. - smoothstep(.25, .8, max(b.x, b.y));
+              float fug = fract(z.y), lang = fract(z.x + .5 * mod(reihe, 2.));
+              float solar = smoothstep(.012, .05, f.b - f.r) * step(dot(f, vec3(.333)), .12);
+              float eigen = texture2D(uRau, vec2(floor(z.x + .5 * mod(reihe, 2.)), reihe) / 256.).r - .5;
+              korn = (1. - solar) * scharf * (.16 - .52 * smoothstep(.82, 1., fug) - .20 * pow(abs(lang * 2. - 1.), 6.) + eigen * .30) + korn * .35;
+            }
+            diffuseColor.rgb = f * clamp(1. + korn * nah, .3, 1.8);
+          }
+        }
         if (uModus > .5) diffuseColor.rgb = rampe(clamp(vH / (uMax - uMin), 0., 1.));
         if (uLinien > .5) {
           float h = vH + uMin, f5 = fwidth(h / 10.), f50 = fwidth(h / 50.);
@@ -114,34 +137,48 @@ async function start() {
 
   const kacheln = [], gelaende = new THREE.Group(), daecher = new THREE.Group();
   szene.add(gelaende, daecher);
-  const N = K.kachel / K.schritt;
-  const index = new Uint32Array(N * N * 6);
-  for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const a = j * (N + 1) + i, c = a + N + 1;
-    index.set([a, c, a + 1, a + 1, c, c + 1], k); k += 6;
-  }
-  const idx = new THREE.BufferAttribute(index, 1);
-  for (let r = 0; r < K.zeilen; r++) for (let s = 0; s < K.spalten; s++) {
+  // Geländenetz je Kachel: grob (4 m) überall, fein (2 m) um den Blickpunkt
+  const GROB = 4 / K.schritt, ganz = K.kachel / K.schritt, netzIndex = {};
+  const machNetz = (r, s, weite) => {
+    const N = ganz / weite;
+    if (!netzIndex[N]) {
+      const index = new Uint32Array(N * N * 6);
+      for (let j = 0, k = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const a = j * (N + 1) + i, c = a + N + 1;
+        index.set([a, c, a + 1, a + 1, c, c + 1], k); k += 6;
+      }
+      netzIndex[N] = new THREE.BufferAttribute(index, 1);
+    }
     const pos = new Float32Array((N + 1) ** 2 * 3), nor = new Float32Array(pos.length), uv = new Float32Array((N + 1) ** 2 * 2);
-    const n = new THREE.Vector3();
+    const m = K.schritt * weite;
     for (let j = 0, p = 0; j <= N; j++) for (let i = 0; i <= N; i++, p++) {
-      const gi = s * N + i, gj = r * N + j;
-      pos.set([gi * K.schritt, hoeheIJ(gi, gj), gj * K.schritt - H], p * 3);
-      n.set(hoeheIJ(gi - 1, gj) - hoeheIJ(gi + 1, gj), 2 * K.schritt, hoeheIJ(gi, gj - 1) - hoeheIJ(gi, gj + 1)).normalize();
-      nor.set([n.x, n.y, n.z], p * 3);
-      uv.set([i / N, 1 - j / N], p * 2);
+      const gi = (s * N + i) * weite, gj = (r * N + j) * weite;
+      let z = hoeheIJ(gi, gj);
+      // Rand des feinen Netzes an das grobe Nachbarnetz angleichen, damit keine Spalten entstehen
+      if (weite < GROB) {
+        if ((i === 0 || i === N) && j % GROB) z = (hoeheIJ(gi, gj - 1) + hoeheIJ(gi, gj + 1)) / 2;
+        else if ((j === 0 || j === N) && i % GROB) z = (hoeheIJ(gi - 1, gj) + hoeheIJ(gi + 1, gj)) / 2;
+      }
+      const dx = hoeheIJ(gi - weite, gj) - hoeheIJ(gi + weite, gj), dz = hoeheIJ(gi, gj - weite) - hoeheIJ(gi, gj + weite), l = Math.hypot(dx, 2 * m, dz);
+      pos[p * 3] = gi * K.schritt; pos[p * 3 + 1] = z; pos[p * 3 + 2] = gj * K.schritt - H;
+      nor[p * 3] = dx / l; nor[p * 3 + 1] = 2 * m / l; nor[p * 3 + 2] = dz / l;
+      uv[p * 2] = i / N; uv[p * 2 + 1] = 1 - j / N;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    g.setIndex(idx);
+    g.setIndex(netzIndex[N]);
+    return g;
+  };
+  for (let r = 0; r < K.zeilen; r++) for (let s = 0; s < K.spalten; s++) {
+    const g = machNetz(r, s, GROB);
     const fern = await ladeBild(`fern_${r}_${s}.jpg`);
     const mat = machMaterial(fern);
     const netz = new THREE.Mesh(g, mat);
     netz.receiveShadow = true;
     gelaende.add(netz);
-    kacheln.push({ r, s, mat, fern, nah: null, laedt: false, x: (s + .5) * K.kachel, z: (r + .5) * K.kachel - H });
+    kacheln.push({ r, s, mat, fern, netz, grob: g, nah: null, laedt: false, x: (s + .5) * K.kachel, z: (r + .5) * K.kachel - H });
 
     const e = K.daecher[`${r}_${s}`];
     if (e) {
@@ -156,6 +193,15 @@ async function start() {
       dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
       dg.setAttribute('uv', new THREE.BufferAttribute(du, 2));
       dg.computeVertexNormals();
+      // Koordinaten entlang Traufe und Gefälle, dazu Art (1 geneigt, 2 flach)
+      const zi = new Float32Array(np * 3), dn = dg.attributes.normal.array;
+      for (let i = 0; i < np; i++) {
+        const [a, c, e] = dn.subarray(i * 3, i * 3 + 3), w = Math.hypot(a, e);
+        if (w < .12) { zi[i * 3 + 2] = 2; continue; }
+        const x = dp[i * 3], z = dp[i * 3 + 2];
+        zi[i * 3] = (x * -e + z * a) / w; zi[i * 3 + 1] = (x * a + z * e) / w / Math.max(.2, Math.abs(c)); zi[i * 3 + 2] = 1;
+      }
+      dg.setAttribute('ziegel', new THREE.BufferAttribute(zi, 3));
       const dm = new THREE.Mesh(dg, mat);
       dm.castShadow = dm.receiveShadow = true;
       daecher.add(dm);
@@ -211,6 +257,9 @@ async function start() {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvA = a1; vB = a2;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
         varying vec4 vA, vB; uniform float uFenster;
+        float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+        float weich2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+          return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y); }
         float feld(vec2 p, vec2 halb, vec2 weich) {
           vec2 d = smoothstep(halb + weich, halb - weich, abs(p));
           return d.x * d.y;
@@ -220,6 +269,10 @@ async function start() {
           float h = vA.z, u = vA.x, lang = vA.y;
           vec2 px = vec2(fwidth(u), fwidth(h));
           float stock = vB.y > 1.5 ? 3.6 : 2.75;
+          // Putzstruktur und leichte Verwitterung
+          float fern_ = length(vViewPosition);
+          float putzkorn = hash2(floor(vec2(u, h) * 38.)) - .5, wolke = weich2(vec2(u * .7 + zufall * 90., h * .5)) - .5;
+          diffuseColor.rgb *= 1. + putzkorn * .10 * (1. - smoothstep(12., 45., fern_)) + wolke * .09;
           // Sockel und verschaltes Obergeschoss
           if (vB.y > .5) diffuseColor.rgb *= mix(1., .72, smoothstep(px.y, -px.y, h - .35));
           if (vB.z > .5) {
@@ -250,20 +303,71 @@ async function start() {
             float rahmen = feld(p, halb + .09, px * .7) * platz, glas = feld(p, halb, px * .7) * platz;
             glas *= 1. - smoothstep(.035 + px.x, .035, abs(p.x)) * step(px.x, .12);
             vec3 scheibe = mix(vec3(.05, .07, .09), vec3(.24, .31, .37), clamp(p.y / halb.y * .5 + .5, 0., 1.) * (.4 + .6 * w));
+            if (vB.y < 1.5) {
+              // Fensterläden bei einem Teil der Häuser, Fensterbank und Schatten darunter
+              float laden = step(.62, fract(zufall * 7.31)) * step(halb.x, .6) * platz;
+              float l = feld(vec2(abs(p.x) - halb.x - .36, p.y), vec2(.25, halb.y + .04), px * .7) * laden;
+              vec3 lf = zufall < .4 ? vec3(.05, .13, .08) : zufall < .7 ? vec3(.17, .09, .05) : vec3(.20, .22, .23);
+              float lamelle = 1. - .35 * step(.6, fract(p.y / .09)) * step(px.y, .04);
+              diffuseColor.rgb = mix(diffuseColor.rgb, lf * lamelle, l);
+              float bank = feld(p + vec2(0., halb.y + .13), vec2(halb.x + .13, .035), px * .7) * platz * step(halb.y, 1.);
+              float schatten = feld(p + vec2(0., halb.y + .22), vec2(halb.x + .13, .06), px * .7) * platz * step(halb.y, 1.);
+              diffuseColor.rgb *= 1. - .35 * schatten;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.55, .54, .51), bank);
+              // Haustür in einem der freien Felder des Erdgeschosses
+              float tuer = step(.92, w) * step(etage, .5) * step(-.5, etage) * step(2.5, vA.w) * step(vB.x, .5);
+              vec2 q = vec2(p.x, h - 1.06);
+              float zarge = feld(q, vec2(.60, 1.12), px * .7) * tuer, blatt = feld(q, vec2(.5, 1.03), px * .7) * tuer;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.72, .70, .66), zarge);
+              diffuseColor.rgb = mix(diffuseColor.rgb, mix(lf * 1.3, vec3(.10, .12, .14), feld(q - vec2(.18, .25), vec2(.09, .55), px)), blatt);
+            }
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86, .85, .82), rahmen);
-            diffuseColor.rgb = mix(diffuseColor.rgb, scheibe, glas);
+            float laibung = smoothstep(halb.y - .16, halb.y, p.y) + smoothstep(halb.x - .10, halb.x, p.x) * .6;
+            diffuseColor.rgb = mix(diffuseColor.rgb, scheibe * (1. - .5 * clamp(laibung, 0., 1.)), glas);
           }
         }`);
     };
     const m = new THREE.Mesh(g, mat);
     m.castShadow = m.receiveShadow = true;
     daecher.add(m);
+    // Bodenstreifen unter dem Dachvorsprung
+    const sa = new Uint8Array(await hole('saum.bin.gz', 'arrayBuffer')), sp = [], sf = [], q = new THREE.Color();
+    for (let i = 0; i < n; i++) {
+      if (w[i * 14 + 11] !== 0) continue;
+      const [x1, y1, x2, y2] = w.subarray(i * 14, i * 14 + 4), k = (w[i * 14 + 12] - 1) * 4, d = sa[k] / 50, L = Math.hypot(x2 - x1, y2 - y1);
+      if (!(d > .15) || L < .3) continue;
+      const tx = (x2 - x1) / L, ty = (y2 - y1) / L, t = Math.max(1, Math.round((L + 2 * d) / 3));
+      q.setRGB(sa[k + 1] / 255, sa[k + 2] / 255, sa[k + 3] / 255, THREE.SRGBColorSpace);
+      const pt = (a, b) => { const x = x1 + tx * a + ty * b, y = y1 + ty * a - tx * b; sp.push(x, hoehe(x, y) + .05, -y); sf.push(q.r, q.g, q.b); };
+      for (let j = 0; j < t; j++) {
+        const a = -d + (L + 2 * d) * j / t, b = -d + (L + 2 * d) * (j + 1) / t;
+        pt(a, -.05); pt(a, d); pt(b, d); pt(a, -.05); pt(b, d); pt(b, -.05);
+      }
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+    sg.setAttribute('color', new THREE.Float32BufferAttribute(sf, 3));
+    sg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(sp.length).map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+    const sm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    sm.onBeforeCompile = s => {
+      s.uniforms.uRau = { value: rau };
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vOrt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOrt = position.xz;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vOrt; uniform sampler2D uRau;')
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= .62 + .76 * texture2D(uRau, vOrt / 1.3).r;');
+    };
+    const streifen = new THREE.Mesh(sg, sm);
+    streifen.receiveShadow = true;
+    daecher.add(streifen);
   }
 
   daecher.add(machTuerme(K.tuerme ?? []));
   const baeume = machBaeume(baum, K, B, H, handy);
   szene.add(baeume);
+  const gras = machGras(new Uint8Array(await hole('bewuchs.bin.gz', 'arrayBuffer')), { B, H, hoehe, handy, bild: (r, s) => kacheln[r * K.spalten + s]?.fern.image, kachel: K.kachel });
+  szene.add(gras);
   const details = machDetails(await hole('details.json.gz', 'json'), hoehe, handy);
+  if (details.kamine) daecher.add(details.kamine);
   szene.add(details.autos, details.zaeune, details.moebel);
 
   // --- Grundstücke (erst bei Bedarf geladen) ---
@@ -327,7 +431,7 @@ async function start() {
   const steuer = new MapControls(kamera, renderer.domElement);
   steuer.target.copy(ziel);
   kamera.position.set(ziel.x - 420, ziel.y + 330, ziel.z + 460); // Blick vom Rheintal Richtung Hang
-  Object.assign(steuer, { enableDamping: true, dampingFactor: .08, minDistance: 25, maxDistance: 5000, maxPolarAngle: 1.5 });
+  Object.assign(steuer, { enableDamping: true, dampingFactor: .08, minDistance: 6, maxDistance: 5000, maxPolarAngle: 1.55 });
 
   const stelleSonne = () => {
     const uhr = +$('zeit').value;
@@ -338,6 +442,7 @@ async function start() {
     const ost = -Math.cos(de) * Math.sin(w), nord = Math.cos(br) * Math.sin(de) - Math.sin(br) * Math.cos(de) * Math.cos(w);
     sonne.userData.r = new THREE.Vector3(ost, hoch, -nord);
     sonne.intensity = 2.6 * Math.min(1, .35 + hoch);
+    himmelStellen?.(sonne.userData.r);
     neu();
   };
   const nahZahl = handy ? 4 : 9;
@@ -346,6 +451,11 @@ async function start() {
     const weit = kamera.position.distanceTo(steuer.target) > 2200;
     const soll = new Set(weit ? [] : [...kacheln].sort((a, b) => d(a) - d(b)).slice(0, nahZahl));
     for (const k of kacheln) {
+      const g = soll.has(k) && kamera.position.distanceTo(steuer.target) < 1300;
+      if (g !== (k.netz.geometry !== k.grob)) {
+        if (!g) k.netz.geometry.dispose();
+        k.netz.geometry = g ? machNetz(k.r, k.s, 1) : k.grob;
+      }
       if (soll.has(k) && !k.nah && !k.laedt) {
         k.laedt = true;
         ladeBild(`nah_${k.r}_${k.s}.jpg`).then(t => { k.nah = k.mat.map = t; neu(); }, console.warn).finally(() => { k.laedt = false; });
@@ -408,7 +518,7 @@ async function start() {
   $('e-linien').addEventListener('change', e => { stil.uLinien.value = +e.target.checked; neu(); });
   $('e-haus').addEventListener('change', e => { daecher.visible = e.target.checked; neu(); });
   $('e-fenster').addEventListener('change', e => { fenster.uFenster.value = +e.target.checked; neu(); });
-  $('e-baum').addEventListener('change', e => { baeume.visible = e.target.checked; neu(); });
+  $('e-baum').addEventListener('change', e => { baeume.visible = gras.visible = e.target.checked; neu(); });
   for (const e of ['autos', 'zaeune', 'moebel']) $('e-' + e).addEventListener('change', a => { details[e].visible = a.target.checked; neu(); });
   $('e-kataster').addEventListener('change', e => zeigeGrund(e.target.checked).catch(console.error));
 
@@ -418,9 +528,18 @@ async function start() {
     const dy = hoehe(t.x, -t.z) - t.y;  // Drehpunkt bleibt auf dem Gelände
     t.y += dy; kamera.position.y += dy;
     const p = kamera.position;
-    p.y = Math.max(p.y, hoehe(p.x, -p.z) + 4);
+    p.y = Math.max(p.y, hoehe(p.x, -p.z) + 1.7);
+    const naehe = THREE.MathUtils.clamp(p.distanceTo(t) * .025, .2, 2);
+    if (Math.abs(kamera.near / naehe - 1) > .15) { kamera.near = naehe; kamera.updateProjectionMatrix(); }
+    if (gras.visible) gras.userData.blick(kamera);
     sonne.target.position.copy(t);
     sonne.position.copy(t).addScaledVector(sonne.userData.r, 2000);
+    // Schattenbereich folgt dem Blick: nah scharf, fern weit
+    const e = [40, 80, 160, 300, 450].find(v => v > p.distanceTo(t) * 1.3) ?? 450, sk = sonne.shadow.camera;
+    if (sk.right !== e) {
+      Object.assign(sk, { left: -e, right: e, top: e, bottom: -e }); sk.updateProjectionMatrix();
+      sonne.shadow.normalBias = 1.2 * Math.max(.12, e / 450); sonne.shadow.bias = -.0006 * Math.max(.3, e / 450);
+    }
     bilder();
     feinBild();
     if (baeume.visible) baeume.userData.fokus(kamera, t);

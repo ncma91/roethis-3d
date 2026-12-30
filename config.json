@@ -4,7 +4,7 @@
   "crs": "EPSG:31254",
   "puffer_m": 250,
   "kachel_m": 512,
-  "gelaende_raster_m": 4,
+  "gelaende_raster_m": 2,
   "luftbild_aufloesung_m": 0.25,
   "luftbild_fein": {
     "aufloesung_m": 0.1,

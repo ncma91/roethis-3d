@@ -168,6 +168,14 @@ export function machDetails(D, hoehe, handy) {
     const b = new Bau(); MODELLE[art](b);
     stelle(teile.moebel, b.fertig(), matt, liste, e => m4.makeRotationY(-e.w * Math.PI / 180).setPosition(e.x, hoehe(e.x, e.y) + e.deck - .03, -e.y));
   }
+  // Kamine: Lage und Farbe aus dem Luftbild, Höhe angenommen (knapp über First)
+  if (D.kamine?.length) {
+    const b = new Bau();
+    b.kasten(.62, 1, .62, 0, 0, 0, null).kasten(.74, .05, .74, 0, .93, 0, 0x8b8d8e).kasten(.3, .10, .3, 0, .98, 0, 0x4a4c4e);
+    teile.kamine = new THREE.Group();
+    stelle(teile.kamine, b.fertig(), lackMat, D.kamine.map(([x, y, z, first, w, R, G, B]) => ({ x, y, z, w, oben: Math.max(z + .9, Math.min(first + .45, z + 1.7)), farbe: new THREE.Color().setRGB(R / 255, G / 255, B / 255, THREE.SRGBColorSpace) })),
+      e => { m4.makeRotationY(e.w).scale(v.set(1, e.oben - e.z + .4, 1)).setPosition(e.x, e.z - .4, -e.y); });
+  }
   // Leitungen mit Durchhang zwischen den Masten
   const seile = [];
   for (const [gross, p] of D.leitungen) for (let i = 0; i + 1 < p.length; i++) {

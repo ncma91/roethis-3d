@@ -133,9 +133,10 @@ def main():
         lauf(WURZEL / "scripts/daten_holen.py", "--config", t / "config.json", "--ziel", t / "data", "--cache", t / "cache")
         lauf(WURZEL / "scripts/karte_bauen.py", "--config", t / "config.json", "--daten", t / "data", "--ziel", ziel)
         k = json.loads((ziel / "karte.json").read_text("utf-8"))
-        g = np.frombuffer(gzip.decompress((ziel / "gelaende.bin.gz").read_bytes()), "<u2").reshape(k["zeilen"] * 128 + 1, -1) * k["zskala"] + k["zmin"]
+        g = np.frombuffer(gzip.decompress((ziel / "gelaende.bin.gz").read_bytes()), "<u2").reshape(k["zeilen"] * k["kachel"] // k["schritt"] + 1, -1)
+        g = (np.cumsum(g.astype("i8"), 1) % 65536) * k["zskala"] + k["zmin"]
         for x, y in [(X0 + 100, Y0 + 100), (X0 + 900, Y0 + 300)]:
-            ist = g[round((k["bbox"][3] - y) / 4), round((x - k["bbox"][0]) / 4)]
+            ist = g[round((k["bbox"][3] - y) / k["schritt"]), round((x - k["bbox"][0]) / k["schritt"])]
             assert abs(ist - boden(x, y)) < 1.5, (ist, boden(x, y))
         w = np.frombuffer(gzip.decompress((ziel / "waende.bin.gz").read_bytes()), "<f4").reshape(-1, 14)
         assert len(np.unique(w[:, 12])) == len(haeuser)

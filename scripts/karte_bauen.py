@@ -10,16 +10,18 @@ import numpy as np
 import pandas as pd
 import rasterio
 import shapely
+import shapely.affinity
 from PIL import Image
 from rasterio.features import rasterize
 from scipy import ndimage as nd
 
 import bauwerke
 import details
+import kamine
 import orte
 from bildabgleich import Entzerrer, Luftbild, turmspur
 from gebaeude import netz, neigungen, teile
-from haeuser import baue_haeuser
+from haeuser import baue_haeuser, neubauten, pruefe, verteile
 from vegetation import baeume
 
 GEBAEUDE = 41  # Nutzungscode "Gebäude" laut BEV-Schnittstellenbeschreibung
@@ -107,7 +109,8 @@ def main():
     zmin = float(np.floor(gitter.min() - 5))
     zskala = float((max(dom.max(), gitter.max()) + 5 - zmin) / 65535)
     q = lambda z: np.clip(np.round((z - zmin) / zskala), 0, 65535).astype("<u2")
-    schreibe(p.ziel / "gelaende.bin", q(gitter).tobytes())
+    g = q(gitter).astype("<i4")  # je Zeile Differenzen: packt sich deutlich besser
+    schreibe(p.ziel / "gelaende.bin", np.diff(g, axis=1, prepend=0).astype("<u2").tobytes())
 
     # Gebäude, Dachdreiecke nach Luftbildkachel sortiert
     ost, nord, rest = neigung
@@ -127,13 +130,28 @@ def main():
 
     kirche = {int(i) for q in orte.kirchen(cfg, p.daten) for i in suche.query(q.buffer(2), predicate="intersects")}
     kirche |= {int(j) for i in kirche for j in suche.query(formen[i].buffer(.4), predicate="intersects")}  # angebauter Turm
-    haeuser, kippen = baue_haeuser(formen, suche, dom, (ost, nord, rest), boden, bbox, luft, cfg.get("tuerme", []))
-    eimer, waende, gebaut, abweichung = {}, [], 0, []
+    dom_neu, zahl = neubauten(cfg.get("neubauten", []), formen, dom, boden, bbox)
+    if zahl:
+        print(f"Neubauten mit angenommener Dachform: {zahl}")
+        ost, nord, rest = neigungen(dom_neu)
+    haeuser, kippen = baue_haeuser(formen, suche, dom_neu, (ost, nord, rest), boden, bbox, luft, cfg.get("tuerme", []))
+    # Jedes Dach gegen den Laserscan prüfen; Auffällige stehen mit Koordinaten in dachpruefung.csv
+    pruefung = pruefe(haeuser, formen, dom_neu, bbox, tuerme=cfg.get("tuerme", []))
+    if len(pruefung):
+        schlecht = pruefung[pruefung[:, 4] > .2]
+        print(f"Dachprüfung: {len(pruefung)} Dächer, {len(schlecht)} mit mehr als 20 % Fläche über 0,5 m daneben")
+        zeilen_ = ["ost;nord;flaeche_m2;mittlere_abweichung_m;anteil_ueber_50cm"] + [
+            f"{a:.1f};{b:.1f};{c:.0f};{d:.2f};{e:.2f}" for a, b, c, d, e in schlecht[np.argsort(-schlecht[:, 4])]]
+        (p.ziel / "dachpruefung.csv").write_text("\n".join(zeilen_) + "\n")
+    schlote = [[*(round(v, 2) for v in (a[0] - bbox[0], a[1] - bbox[1], a[2] - zmin, a[3] - zmin, a[4])), *a[5:8]] for a in kamine.finde(haeuser, formen, kippen, luft)]
+    print(f"Kamine im Luftbild erkannt: {len(schlote)}")
+    eimer, waende, gebaut, abweichung, reihe = {}, [], 0, [], []
     for nr, h in haeuser.items():
         modell = netz(h, kacheln)
         if modell is None:
             continue
         gebaut += 1
+        reihe.append(nr)
         tri, wand, fehler = modell
         abweichung.append(fehler)
         waende.append(np.column_stack([wand, np.full(len(wand), gebaut), np.full(len(wand), 1e6 if nr in kirche else formen[nr].area)]))
@@ -190,8 +208,7 @@ def main():
     fein = None
     if luft.fein:
         fein = {"kachel": luft.fein[0], "px": luft.fein[1], "kacheln": sorted(luft.da)}
-        for r, s in fein["kacheln"]:
-            kachelbild(r, s, *luft.fein, True).save(p.ziel / f"fein_{r}_{s}.jpg", quality=84)
+        verteile(lambda q: kachelbild(*q, *luft.fein, True).save(p.ziel / f"fein_{q[0]}_{q[1]}.jpg", quality=82), fein["kacheln"])
     turmliste = [{**{a: b for a, b in t.items() if a != "bildspur"}, "x": t["ost"] - bbox[0], "y": t["nord"] - bbox[1],
                   "z": float(boden(np.array([t["ost"]]), np.array([t["nord"]]))[0]) - zmin} for t in tuerme]
 
@@ -203,10 +220,37 @@ def main():
             voll[r*px:(r+1)*px, s*px:(s+1)*px] = np.asarray(Image.open(p.daten / f"luftbild/{r:02d}_{s:02d}.jpg").convert("RGB"))
     dinge, ohne_baeume = details.baue(cfg, p.daten, bbox, gst, nfl, haus, dom - dgm, voll, k / px, bruecke)
     del voll
+    dinge["kamine"] = schlote
     ortsdaten, adressen = orte.baue(cfg, p.daten, bbox)
     schreibe(p.ziel / "orte.json", json.dumps(ortsdaten, separators=(",", ":"), ensure_ascii=False).encode())
     schreibe(p.ziel / "adressen.json", json.dumps(adressen, separators=(",", ":"), ensure_ascii=False).encode())
     schreibe(p.ziel / "details.json", json.dumps(dinge, separators=(",", ":")).encode())
+
+    # Bodenstreifen unter dem Dachvorsprung: das Luftbild zeigt dort Dach. Breite (cm/2) und Farbe des Umfelds je Haus
+    saum = np.zeros((gebaut, 4), "uint8")
+    for i, nr in enumerate(reihe):
+        h = haeuser[nr]
+        dach = h.dach if h.dach is not None else h.poly
+        l = shapely.affinity.translate(dach, *h.u).buffer(1.6).exterior
+        c = np.array([l.interpolate(d).coords[0] for d in np.arange(0, l.length, 1.5)])
+        z, s = np.clip((bbox[3] - c[:, 1]).astype(int), 0, dgm.shape[0] - 1), np.clip((c[:, 0] - bbox[0]).astype(int), 0, dgm.shape[1] - 1)
+        frei = ~maske[z, s]
+        f = np.median(uebersicht[z[frei], s[frei]], 0) if frei.sum() > 3 else np.array([120, 116, 106])
+        saum[i, 0] = np.clip((dach.area - h.poly.area) / max(h.poly.length, 1) * 1.1 * 50, 0, 110)
+        saum[i, 1:] = f * .55 + np.array([128, 123, 113]) * .4
+    schreibe(p.ziel / "saum.bin", saum.tobytes())
+
+    # Bewuchs am Boden (2 m): 0 keiner, 1 Rasen, 2 Wiese, 3 Waldboden
+    nutz = np.zeros(dgm.shape, "uint8")
+    for wert, codes in ((2, (40, 48, 54, 57, 58, 87, 96)), (1, (52, 53, 72)), (3, (55, 56))):
+        geo = nfl.geometry[nfl["NS"].astype(int).isin(codes)]
+        if len(geo):
+            nutz = np.maximum(nutz, 0) + rasterize(geo, out_shape=dgm.shape, transform=trans, fill=0).astype("uint8") * wert * (nutz == 0)
+    f = uebersicht.astype("float32")
+    saftig = nd.uniform_filter(2 * f[..., 1] - f[..., 0] - f[..., 2], 3) > 9
+    nutz[(nutz < 3) & ~saftig] = 0
+    nutz[maske | bruecke | stoer] = 0
+    schreibe(p.ziel / "bewuchs.bin", nutz[::2, ::2].tobytes())
 
     # Bäume, 12 Byte je Baum: x y z Höhe (uint16), Radius+Art R G B (uint8)
     r, s, hoehe, radius, farbe, art = baeume(dom - dgm, maske | stoer | nd.binary_dilation(bruecke, iterations=2), uebersicht / np.float32(255))

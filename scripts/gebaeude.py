@@ -11,8 +11,10 @@ from scipy.spatial import cKDTree
 from shapely.geometry import LineString, Polygon
 from shapely.geometry.polygon import orient
 
+import dachform
+
 TOLERANZ = 0.3      # m Abstand, bis zu dem ein Laserpunkt zur Dachebene zählt
-MAX_FLAECHEN = 16
+MAX_FLAECHEN = 20
 BLENDE = 0.22       # m sichtbare Dachstärke
 
 
@@ -30,7 +32,7 @@ def dachebenen(xy, z, go, gn, rest):
     n = len(xy)
     frei, zuordnung, ebenen = np.ones(n, bool), np.full(n, -1), []
     gut = (rest < .18) & (np.hypot(go, gn) < 2.0)
-    minimum = max(6, min(.035 * n, 14))
+    minimum = max(5, min(.02 * n, 10))
     while frei.sum() >= minimum and len(ebenen) < MAX_FLAECHEN:
         kand = np.flatnonzero(frei & gut)
         if len(kand) < 3:
@@ -58,87 +60,8 @@ def dachebenen(xy, z, go, gn, rest):
     return np.array(ebenen), zuordnung
 
 
-def glaetten(xy, z, ebenen, zu):
-    """Einzelne Ausreißer der Fläche ihrer Nachbarn zuschlagen."""
-    nachbar = cKDTree(xy).query(xy, k=min(9, len(xy)))[1]
-    for _ in range(3):
-        stimmen = np.stack([(zu[nachbar] == i).sum(1) for i in range(len(ebenen))], 1).astype(float)
-        fehler = np.abs(xy @ ebenen[:, :2].T + ebenen[:, 2] - z[:, None])
-        zu = (stimmen - 3 * np.minimum(fehler, 1.5)).argmax(1)
-    return zu
-
-
-def schnittlinien(xy, ebenen, zu, umriss, weite):
-    """Linien, an denen Dachflächen aneinanderstoßen: First/Kehle exakt, sonst Stufe am Übergang."""
-    r = umriss.minimum_rotated_rectangle
-    if r.geom_type != "Polygon":
-        return []
-    p = np.asarray(r.exterior.coords)
-    achse = np.arctan2(*(p[1] - p[0])[::-1])
-    paare = cKDTree(xy).query_pairs(1.5, output_type="ndarray")
-    paare = paare[zu[paare[:, 0]] != zu[paare[:, 1]]]
-    gruppen = {}
-    for i, j in paare:
-        gruppen.setdefault(tuple(sorted((zu[i], zu[j]))), []).append((xy[i] + xy[j]) / 2)
-    linien = []
-    for (a, b), m in sorted(gruppen.items(), key=lambda t: -len(t[1]))[:16]:
-        if len(m) < 4:
-            continue
-        m = np.array(m)
-        d = ebenen[a] - ebenen[b]
-        l = np.hypot(d[0], d[1])
-        ist_stufe = not (l > .12 and np.median(np.abs(m @ d[:2] + d[2])) / l < 1.0)
-        if not ist_stufe:
-            nrm = d[:2] / l
-            punkt = m.mean(0) - nrm * ((m.mean(0) @ d[:2] + d[2]) / l)
-            richtung = np.array([-nrm[1], nrm[0]])
-        else:
-            punkt = np.median(m, 0)
-            w = np.linalg.eigh(np.cov(m.T) + np.eye(2) * 1e-9)[1][:, 1]
-            winkel = np.arctan2(w[1], w[0])
-            rast = achse + np.round((winkel - achse) / (np.pi / 2)) * np.pi / 2
-            if abs(winkel - rast) < np.radians(20):
-                winkel = rast
-            richtung = np.array([np.cos(winkel), np.sin(winkel)])
-        linien.append((LineString([punkt - richtung * weite, punkt + richtung * weite]), a, b, ist_stufe))
-    return linien
-
-
 def teile(geom):
     return [g for g in shapely.get_parts(geom, return_index=False) if g.geom_type == "Polygon" and g.area > .02]
-
-
-def ausrichten(ebenen, zu, xy, z, umriss):
-    """Dachneigungen parallel zu den Hauskanten legen und gegenüberliegende Flächen angleichen.
-
-    Der 1-m-Laserscan verdreht Flächen leicht; Häuser sind aber fast immer rechtwinklig gebaut."""
-    c = np.asarray(umriss.exterior.coords)
-    d = np.diff(c, axis=0)
-    l = np.hypot(*d.T)
-    w = np.arctan2(d[:, 1], d[:, 0])
-    achse = np.angle(np.sum(l ** 2 * np.exp(4j * w))) / 4  # häufigste Kantenrichtung modulo 90°
-    aus = ebenen.copy()
-    steil = np.hypot(aus[:, 0], aus[:, 1])
-    for i in range(len(aus)):
-        if steil[i] < .06:
-            continue
-        r = np.arctan2(aus[i, 1], aus[i, 0])
-        rast = achse + np.round((r - achse) / (np.pi / 2)) * np.pi / 2
-        if abs(r - rast) < np.radians(14):
-            aus[i, :2] = steil[i] * np.array([np.cos(rast), np.sin(rast)])
-    n = np.bincount(zu[zu >= 0], minlength=len(aus))
-    for i in range(len(aus)):
-        for j in range(i + 1, len(aus)):
-            si, sj = np.hypot(*aus[i, :2]), np.hypot(*aus[j, :2])
-            if min(si, sj) > .15 and abs(si - sj) < .18 * max(si, sj) and aus[i, :2] @ aus[j, :2] < -.98 * si * sj:
-                m = (si * n[i] + sj * n[j]) / (n[i] + n[j])
-                aus[i, :2] *= m / si
-                aus[j, :2] *= m / sj
-    for i in range(len(aus)):
-        p = zu == i
-        if p.any():
-            aus[i, 2] = np.median(z[p] - xy[p] @ aus[i, :2])
-    return aus
 
 
 class Haus:
@@ -153,42 +76,34 @@ class Haus:
         self.boden = boden
         self.basis = basis = float(np.median(boden(ring[:, 0], ring[:, 1])))
         ok = z > basis + 1.6
-        if np.median(z) - basis < 1.8 or ok.sum() < 5:
+        if ok.sum() < 5 or (np.median(z) - basis < 1.8 and ok.sum() < max(40, .12 * len(z))):
             return  # im Laserscan (noch) nicht vorhanden oder abgerissen
-        # Der Scan ist an Dachrändern verwaschen: Randpunkte nur bei kleinen Häusern verwenden
-        kern = ok & shapely.contains_xy(poly.buffer(-1.5), xy[:, 0], xy[:, 1])
-        if kern.sum() >= 14:
-            ok = kern
-        xy, z, go, gn, rest = xy[ok], z[ok], go[ok], gn[ok], rest[ok]
+        # Der Scan ist an Dachrändern verwaschen: Punkte dort zählen weniger
         self.u = u = xy.mean(0)
         self.poly = poly = shapely.affinity.translate(poly, *-u)
         xy = xy - u
-        ebenen, zu = dachebenen(xy, z, go, gn, rest)
-        if len(ebenen) == 0:
-            ebenen, zu = np.array([[0, 0, np.median(z)]]), np.zeros(len(xy), int)
-        ebenen = ausrichten(ebenen, zu, xy, z, poly)
-        zu = glaetten(xy, z, ebenen, zu)
-        genutzt, zu = np.unique(zu, return_inverse=True)
-        ebenen = ebenen[genutzt]
-        # Überwiegend flaches Dach: Schrägen sind dann nur verwaschene Ränder von Aufbauten
-        steigung = np.hypot(ebenen[:, 0], ebenen[:, 1])
-        if np.bincount(zu)[steigung < .07].sum() > .5 * len(zu) and poly.area > 60:
-            flach = np.flatnonzero(steigung < .07)
-            naechst = flach[np.abs(z[:, None] - ebenen[flach, 2]).argmin(1)]
-            zu = np.where(np.isin(zu, flach), zu, naechst)
-            genutzt, zu = np.unique(zu, return_inverse=True)
-            ebenen = ebenen[genutzt]
-        # Fast gleich hohe, parallele Flächen vereinen
-        for i in range(len(ebenen)):
-            for j in range(i):
-                p = (zu == i) | (zu == j)
-                if p.any() and (zu == i).any() and (zu == j).any() and np.abs(xy[p] @ (ebenen[i] - ebenen[j])[:2] + (ebenen[i] - ebenen[j])[2]).max() < .45:
-                    zu[zu == i] = j
-        genutzt, zu = np.unique(zu, return_inverse=True)
-        self.ebenen, self.zu, self.xy, self.z = ebenen[genutzt], zu, xy, z
+        innen = shapely.distance(shapely.points(xy), poly.exterior)
+        gewicht = np.clip((innen - .4) / 1.2, .08, 1)
+        if (gewicht > .6).sum() < 10:
+            gewicht = np.maximum(gewicht, .35)
+        tief = z < basis + 1.4  # Innenhof, abgerissener oder neuerer Teil: keine Dachfläche daraus ableiten
+        gewicht[tief] *= .02
+        # Höhensprünge erscheinen im 1-m-Raster als steile Rampe: nur werten, wenn das ganze Dach so steil ist
+        rampe = np.hypot(go, gn) > 1.1
+        if rampe[innen > 1.3].mean() < .4 if (innen > 1.3).any() else False:
+            gewicht[rampe] *= .12
+        else:
+            rampe[:] = False
+        k = np.flatnonzero((innen > 1.3) & ~tief & ~rampe)
+        if len(k) < 14:
+            k = np.flatnonzero(~tief)
+        start, _ = dachebenen(xy[k], z[k], go[k], gn[k], rest[k])
+        start = [*start, np.array([0, 0, np.median(z[k])])]
+        ebenen, zu, self.linien = dachform.suche(xy, z, gewicht, np.array(start), poly)
+        self.ebenen, self.zu, self.xy, self.z = ebenen, zu, xy, z
         self.unten, self.oben = basis + 1.8, float(np.percentile(z, 99)) + .8
         e = self.ebenen
-        self.steil = np.average(np.hypot(e[:, 0], e[:, 1]), weights=np.bincount(zu)) > .15
+        self.steil = np.average(np.hypot(e[:, 0], e[:, 1]), weights=np.bincount(zu, minlength=len(e))) > .15
         # Dachumriss ohne Pfeiler, Nischen und Erker: Das Dach geht über solche Kleinformen hinweg
         glatt = poly
         if poly.area > 45:
@@ -208,8 +123,15 @@ class Haus:
         """Zerlegt den Dachumriss an First-, Kehl- und Stufenlinien in ebene Flächen."""
         self.dach = dach
         weite = 2 * np.hypot(*np.ptp(np.asarray(dach.exterior.coords), axis=0)) + 5
-        linien = schnittlinien(self.xy, self.ebenen, self.zu, self.poly, weite) if len(self.ebenen) > 1 else []
-        linien = [stufen(l, a, b) if stufen and st else l for l, a, b, st in linien]
+        linien = []
+        for nx, ny, d, st in self.linien if len(self.ebenen) > 1 else []:
+            p, r = np.array([nx, ny]) * -d, np.array([-ny, nx])
+            l = LineString([p - r * weite, p + r * weite])
+            if st and stufen:
+                q = np.abs(self.xy @ [nx, ny] + d) < 1.2
+                hoch = np.unique(self.zu[q]) if q.any() else [0]
+                l = stufen(l, hoch[0], hoch[-1])
+            linien.append(l)
         if not linien:
             self.flaechen = [(int(np.bincount(self.zu).argmax()), dach)]
             return
