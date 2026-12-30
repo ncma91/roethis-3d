@@ -5,6 +5,7 @@ import { machDetails } from './details.js?v=lokal';
 import { machTuerme } from './tuerme.js?v=lokal';
 import { machOrte } from './orte.js?v=lokal';
 import { machHimmel, machGras, rauschbild } from './nah.js?v=lokal';
+import { machStandort } from './standort.js?v=lokal';
 
 // Versionskennung aus index.html: verhindert, dass alte und neue Dateien aus dem Cache gemischt werden.
 const version = new URL(import.meta.url).search;
@@ -499,11 +500,17 @@ async function start() {
     flug = { t0: performance.now(), dauer, von, nach, a, r, hub: Math.min(500, von.distanceTo(nach) * .25) };
     neu();
   };
-  const orte = machOrte(await hole('orte.json.gz', 'json'), { hoehe, kamera, handy, flieg, neu, holeAdressen: () => hole('adressen.json.gz', 'json') });
+  let standort = null;
+  const orte = machOrte(await hole('orte.json.gz', 'json'), { hoehe, kamera, handy, neu, flieg: (...a) => { standort?.loslassen(); flieg(...a); }, holeAdressen: () => hole('adressen.json.gz', 'json') });
   szene.add(orte.gruppe);
   for (const e of document.querySelectorAll('[data-orte]')) {
     const setze = () => e.dataset.orte.split(' ').forEach(k => orte.schalte(k, e.checked));
     e.addEventListener('change', setze); setze();
+  }
+
+  if (K.grad) {
+    standort = machStandort({ K, B, H, hoehe, kamera, steuer, flieg, neu, knopf: $('standort'), meldung: $('meldung') });
+    szene.add(standort.gruppe);
   }
 
   function neu() { offen = true; }
@@ -544,6 +551,7 @@ async function start() {
     feinBild();
     if (baeume.visible) baeume.userData.fokus(kamera, t);
     details.blick(kamera);
+    standort?.zeichne();
     renderer.render(szene, kamera);
     orte.zeichne(innerWidth, innerHeight);
   };
@@ -557,6 +565,7 @@ async function start() {
       if (q === 1) flug = null;
       offen = true;
     }
+    standort?.schritt(!!flug);
     steuer.update();
     if (offen) { offen = false; zeichne(); }
   };

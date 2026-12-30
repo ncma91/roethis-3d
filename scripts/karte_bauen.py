@@ -11,6 +11,7 @@ import pandas as pd
 import rasterio
 import shapely
 import shapely.affinity
+from pyproj import Transformer
 from PIL import Image
 from rasterio.features import rasterize
 from scipy import ndimage as nd
@@ -58,6 +59,17 @@ def lagekorrektur(ndom, maske, radius=3):
     alle = [(r, s) for r in range(-radius, radius + 1) for s in range(-radius, radius + 1)]
     bester = max(alle, key=guete)
     return bester if guete(bester) > guete((0, 0)) + 0.05 else (0, 0)
+
+
+def gradpolynom(crs, bbox):
+    """WGS84-Grad -> Kartenmeter als Polynom 2. Grades, damit der Live-Standort im Browser ohne Projektionsbibliothek auskommt."""
+    x, y = (q.ravel() for q in np.meshgrid(np.linspace(bbox[0] - 3000, bbox[2] + 3000, 15), np.linspace(bbox[1] - 3000, bbox[3] + 3000, 15)))
+    l, b = Transformer.from_crs(crs, 4326, always_xy=True).transform(x, y)
+    l0, b0 = round(float(np.mean(l)), 4), round(float(np.mean(b)), 4)
+    l, b = l - l0, b - b0
+    A = np.column_stack([np.ones_like(l), l, b, l * l, l * b, b * b])
+    p = [np.linalg.lstsq(A, v - o, rcond=None)[0] for v, o in ((x, bbox[0]), (y, bbox[1]))]
+    return {"l0": l0, "b0": b0, "x": [round(float(v), 4) for v in p[0]], "y": [round(float(v), 4) for v in p[1]]}
 
 
 def main():
@@ -284,7 +296,7 @@ def main():
         mitte = shapely.Point(np.median(wohn.centroid.x), np.median(wohn.centroid.y))
     (p.ziel / "karte.json").write_text(json.dumps({
         "ort": cfg["ort"], "kg": cfg["kg_nummer"], "bbox": bbox, "kachel": k, "spalten": spalten, "zeilen": zeilen,
-        "schritt": schritt, "fein": fein, "tuerme": turmliste, "zmin": zmin, "zskala": zskala, "daecher": verz,
+        "schritt": schritt, "fein": fein, "tuerme": turmliste, "zmin": zmin, "zskala": zskala, "grad": gradpolynom(cfg["crs"], bbox), "daecher": verz,
         "mitte": [mitte.x - bbox[0], mitte.y - bbox[1]], "namensnennung": cfg["namensnennung"]},
         ensure_ascii=False), "utf-8")
     mb = sum(f.stat().st_size for f in p.ziel.iterdir()) / 1e6

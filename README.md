@@ -54,6 +54,7 @@ Koordinatensystem ist durchgehend EPSG:31254 (MGI / Austria GK West).
 - **Neubauten:** Häuser, die im Luftbild 2025 stehen, im Laserscan aber fehlen, sind in `config.json` (`neubauten`) von Hand eingetragen. Dachform und Höhe sind angenommen.
 - **Kamine:** Im 10-cm-Luftbild an ihrem Schatten erkannt (`scripts/kamine.py`). Einzelne können fehlen oder falsch sein, die Höhe ist angenommen.
 - **Nahansicht:** Gras, Ziegelreihen, Putz, Fensterläden, Türen und der Bodenstreifen am Haus sind angedeutet und keine Messdaten (`web/nah.js`).
+- **Live-Standort:** Der Knopf unten rechts zeigt Position, Genauigkeit und Blickrichtung (`web/standort.js`). Die Position wird nur im Browser verwendet und nirgends hin übertragen.
 - **Bäume:** Das Kronendach aus Oberflächen- minus Geländemodell wird in einzelne Bäume zerlegt (`scripts/vegetation.py`). Standort, Höhe und Kronenbreite stammen aus dem Laserscan, der Grundton aus dem Luftbild. Laub- oder Nadelbaum ist geschätzt.
 - **Brücken und neue Hallen:** Ebene, erhöhte Flächen ohne Katastergebäude werden nicht als Bäume gewertet (`scripts/bauwerke.py`). Brücken (OpenStreetMap, Verkehrsflächen) bekommen ein eigenes Deck auf Höhe des Laserscans, die Deckdicke von 1,1 m ist angenommen. Hallen erhalten einen aus dem Laserscan abgeleiteten Umriss. Der ist auf etwa 1 m genau und kein amtlicher Gebäudeumriss.
 - **Boden im Siedlungsbereich:** Luftbild mit 10 cm (`scripts/luftbild_fein.py`), wird nur rund um den Blickpunkt nachgeladen. Außerhalb 25 cm.
