@@ -1,0 +1,26 @@
+name: Freie Straßenbilder suchen (Panoramax)
+on:
+  push:
+    branches: [main]
+    paths: [scripts/panoramax_suchen.py]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  suchen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install requests pyproj
+      - run: python scripts/panoramax_suchen.py
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/panoramax.json
+          git diff --cached --quiet || git commit -m "Verzeichnis freier Straßenbilder (Panoramax)"
+          git pull --rebase
+          git push
